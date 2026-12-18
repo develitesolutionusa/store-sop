@@ -1,0 +1,169 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canUndoCompletion,
+  isDue,
+  minutesLate,
+  statusFor,
+  storeDate,
+  storeNow,
+} from './time';
+
+const chicago = {
+  timezone: 'America/Chicago',
+  day_cutoff_hours: 4,
+  grace_minutes: 15,
+};
+
+describe('storeNow & storeDate', () => {
+  it('handles normal afternoon time in company timezone', () => {
+    // 2026-12-17 15:30 America/Chicago (CST = UTC-6) => 21:30Z
+    const now = new Date('2026-12-17T21:30:00Z');
+    const clock = storeNow(chicago, now);
+    expect(clock.storeDate).toBe('2026-12-17');
+    expect(clock.wallHour).toBe(15);
+    expect(clock.wallMinute).toBe(30);
+    expect(clock.storeMinutes).toBe(15 * 60 + 30);
+  });
+
+  it('assigns just after midnight (12:10 AM) to previous store day', () => {
+    // 2026-12-18 00:10 America/Chicago (CST = UTC-6) => 2026-12-18T06:10:00Z
+    const now = new Date('2026-12-18T06:10:00Z');
+    const clock = storeNow(chicago, now);
+    expect(clock.storeDate).toBe('2026-12-17');
+    expect(clock.storeMinutes).toBe(24 * 60 + 10);
+  });
+
+  it('rolls over to new store day just after cutoff (4:05 AM)', () => {
+    // 2026-12-18 04:05 America/Chicago (CST = UTC-6) => 2026-12-18T10:05:00Z
+    const now = new Date('2026-12-18T10:05:00Z');
+    const clock = storeNow(chicago, now);
+    expect(clock.storeDate).toBe('2026-12-18');
+    expect(clock.storeMinutes).toBe(4 * 60 + 5);
+  });
+
+  it('handles DST spring-forward day (2026-03-08 America/Chicago)', () => {
+    // Before cutoff at 3:15 AM CDT (2:00 CST jumped to 3:00 CDT, UTC-5 => 08:15Z)
+    const beforeCutoff = new Date('2026-03-08T08:15:00Z');
+    expect(storeDate(chicago, beforeCutoff)).toBe('2026-03-07');
+
+    // After cutoff at 4:10 AM CDT (UTC-5 => 09:10Z)
+    const afterCutoff = new Date('2026-03-08T09:10:00Z');
+    expect(storeDate(chicago, afterCutoff)).toBe('2026-03-08');
+  });
+
+  it('handles DST fall-back day (2026-11-01 America/Chicago)', () => {
+    // Second 1:30 AM (CST = UTC-6 => 07:30Z) still belongs to 2026-11-01? Wait: Oct 31!
+    const fallBackMidnight = new Date('2026-11-01T07:30:00Z');
+    expect(storeDate(chicago, fallBackMidnight)).toBe('2026-10-31');
+
+    // After cutoff at 4:05 AM CST (UTC-6 => 10:05Z)
+    const afterCutoff = new Date('2026-11-01T10:05:00Z');
+    expect(storeDate(chicago, afterCutoff)).toBe('2026-11-01');
+  });
+});
+
+describe('statusFor & minutesLate', () => {
+  it('marks early or within-grace completion as on_time', () => {
+    expect(
+      statusFor({
+        scheduledTime: '10:30:00',
+        targetStoreDate: '2026-12-17',
+        company: chicago,
+        completion: { minutes_after_scheduled: -12, undone_at: null },
+      })
+    ).toBe('on_time');
+
+    expect(
+      statusFor({
+        scheduledTime: '10:30:00',
+        targetStoreDate: '2026-12-17',
+        company: chicago,
+        completion: { minutes_after_scheduled: 15, undone_at: null },
+      })
+    ).toBe('on_time');
+  });
+
+  it('marks completion beyond grace as late and computes minutesLate', () => {
+    const completion = { minutes_after_scheduled: 70, undone_at: null };
+    expect(
+      statusFor({
+        scheduledTime: '23:00:00',
+        targetStoreDate: '2026-12-17',
+        company: chicago,
+        completion,
+      })
+    ).toBe('late');
+    expect(minutesLate(completion)).toBe(70);
+  });
+
+  it('marks uncompleted closing task at 12:10 AM as missed when 11 PM + 15m passed', () => {
+    // 2026-12-18 00:10 CST => store date 2026-12-17, 70 min after 23:00
+    const now = new Date('2026-12-18T06:10:00Z');
+    expect(
+      statusFor({
+        scheduledTime: '23:00:00',
+        targetStoreDate: '2026-12-17',
+        company: chicago,
+        completion: null,
+        now,
+      })
+    ).toBe('missed');
+  });
+
+  it('marks uncompleted task inside grace window as pending', () => {
+    // 2026-12-17 10:40 CST => 16:40Z (10 min after 10:30, grace 15)
+    const now = new Date('2026-12-17T16:40:00Z');
+    expect(
+      statusFor({
+        scheduledTime: '10:30:00',
+        targetStoreDate: '2026-12-17',
+        company: chicago,
+        completion: null,
+        now,
+      })
+    ).toBe('pending');
+  });
+
+  it('marks uncompleted past store date task as missed', () => {
+    const now = new Date('2026-12-18T16:00:00Z');
+    expect(
+      statusFor({
+        scheduledTime: '23:00:00',
+        targetStoreDate: '2026-12-17',
+        company: chicago,
+        completion: null,
+        now,
+      })
+    ).toBe('missed');
+  });
+});
+
+describe('isDue & canUndoCompletion', () => {
+  it('checks weekday, archived_on, and created_at date', () => {
+    const task = {
+      days_of_week: [1, 2, 3, 4, 5], // Mon-Fri
+      archived_on: '2026-12-18',
+      created_at: '2026-12-16T15:00:00Z',
+    };
+    // 2026-12-17 is Thursday (4)
+    expect(isDue(task, '2026-12-17', chicago)).toBe(true);
+    // Archived on 2026-12-18 -> not due on or after archived_on
+    expect(isDue(task, '2026-12-18', chicago)).toBe(false);
+    // Before created_at -> not due
+    expect(isDue(task, '2026-12-15', chicago)).toBe(false);
+    // Weekend -> not due
+    expect(isDue({ ...task, archived_on: null, created_at: '2026-12-01T15:00:00Z' }, '2026-12-19', chicago)).toBe(false);
+  });
+
+  it('enforces undo window for employees and allows admin anytime', () => {
+    const completion = {
+      completed_at: '2026-12-17T16:00:00Z',
+      completed_by: 'emp-1',
+      undone_at: null,
+    };
+    expect(canUndoCompletion(completion, 'emp-1', 'employee', 2, new Date('2026-12-17T16:01:30Z'))).toBe(true);
+    expect(canUndoCompletion(completion, 'emp-1', 'employee', 2, new Date('2026-12-17T16:02:01Z'))).toBe(false);
+    expect(canUndoCompletion(completion, 'emp-2', 'employee', 2, new Date('2026-12-17T16:01:00Z'))).toBe(false);
+    expect(canUndoCompletion(completion, 'admin-1', 'admin', 2, new Date('2026-12-17T20:00:00Z'))).toBe(true);
+  });
+});

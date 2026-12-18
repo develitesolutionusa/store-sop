@@ -1,0 +1,162 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-paper: #F4F1EA;
+  --bg-secondary: #ECE7DA;
+  --bg-card: #FFFFFF;
+  --text-ink: #10303A;
+  --text-muted: #6A7F84;
+  --border-line: #E4E0D4;
+  --accent-saffron: #E8A317;
+  --accent-saffron-hover: #F2BC4B;
+  --status-success: #2F8F5B;
+  --status-late: #D9822B;
+  --status-missed: #C0392B;
+  --shadow-card: 0 1px 2px rgba(16, 48, 58, 0.04), 0 10px 28px -14px rgba(16, 48, 58, 0.09);
+  --shadow-elevated: 0 6px 16px rgba(16, 48, 58, 0.07), 0 22px 44px -16px rgba(16, 48, 58, 0.14);
+}
+
+.dark {
+  --bg-paper: #0B1B1F;
+  --bg-secondary: #0F2328;
+  --bg-card: #142C32;
+  --text-ink: #EEF4F2;
+  --text-muted: #8FA8AC;
+  --border-line: #244047;
+  --accent-saffron: #E8A317;
+  --accent-saffron-hover: #F2BC4B;
+  --status-success: #38A86C;
+  --status-late: #E6933E;
+  --status-missed: #E05244;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 26px -12px rgba(0, 0, 0, 0.45);
+  --shadow-elevated: 0 6px 16px rgba(0, 0, 0, 0.32), 0 20px 40px -16px rgba(0, 0, 0, 0.55);
+}
+
+@layer base {
+  html {
+    font-family: 'Lexend', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-paper);
+    color: var(--text-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: var(--bg-paper);
+    background-image:
+      radial-gradient(640px 420px at 96% -4%, rgba(232, 163, 23, 0.13), transparent 70%),
+      radial-gradient(580px 420px at 4% -6%, rgba(47, 143, 91, 0.10), transparent 70%);
+    background-attachment: fixed;
+    color: var(--text-ink);
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(680px 440px at 96% -4%, rgba(232, 163, 23, 0.11), transparent 70%),
+      radial-gradient(600px 440px at 4% -6%, rgba(47, 143, 91, 0.12), transparent 70%);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Fraunces', Georgia, serif;
+    font-variation-settings: "opsz" 32;
+    letter-spacing: -0.01em;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--text-ink);
+    -webkit-box-shadow: 0 0 0 1000px var(--bg-card) inset;
+    transition: background-color 5000s ease-in-out 0s;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.card-surface {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.btn-saffron {
+  background: linear-gradient(135deg, #F2BC4B 0%, #E8A317 55%, #D48E0D 100%);
+  color: #10303A;
+  font-weight: 600;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), filter 140ms ease, box-shadow 140ms ease;
+  box-shadow: 0 2px 6px rgba(232, 163, 23, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.btn-saffron:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.btn-saffron:active:not(:disabled) {
+  transform: scale(0.98) translateY(1px);
+}
+
+.btn-saffron:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@keyframes pageFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: pageFadeUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Print stylesheet for credential card modal */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-code-card,
+  #printable-code-card * {
+    visibility: visible;
+  }
+  #printable-code-card {
+    position: fixed;
+    left: 24px;
+    top: 24px;
+    width: 380px;
+    border: 2px solid #10303A !important;
+    background: #FFFFFF !important;
+    color: #10303A !important;
+    box-shadow: none !important;
+    padding: 24px !important;
+  }
+}

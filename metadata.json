@@ -1,0 +1,6 @@
+{
+  "name": "Store SOP",
+  "description": "Opening and closing SOP checklists for restaurants and stores with live completion tracking, late alerts, and compliance reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
