@@ -14,7 +14,7 @@ Scan the QR code with Expo Go, or press `i` (iOS Simulator) / `a` (Android Emula
 
 ## Environment variables
 
-Copy `.env.example` to `.env` if you want to override the shared Supabase project configuration:
+Create a `.env` file in `SOP Mobile App` if you want to override the shared Supabase project configuration:
 
 ```env
 EXPO_PUBLIC_SUPABASE_URL="https://eiapipqeiihoqcwwtwcc.supabase.co"
