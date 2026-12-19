@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Store SOP",
+    "slug": "store-sop-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#10303A"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.storesop.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Store SOP needs camera access so staff can capture completion proof photos.",
+        "NSPhotoLibraryUsageDescription": "Store SOP needs photo library access so staff can attach completion proof photos."
+      }
+    },
+    "android": {
+      "package": "com.storesop.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#10303A"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Store SOP needs photo library access so staff can attach completion proof photos.",
+          "cameraPermission": "Store SOP needs camera access so staff can capture completion proof photos."
+        }
+      ]
+    ],
+    "extra": {
+      "supabaseUrl": "https://eiapipqeiihoqcwwtwcc.supabase.co",
+      "supabasePublishableKey": "sb_publishable_imlGr2-SgrjmgFALohzHYw_zNPxoNnB"
+    }
+  }
+}
