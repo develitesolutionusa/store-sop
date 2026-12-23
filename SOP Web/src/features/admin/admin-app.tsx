@@ -93,8 +93,6 @@ export function AdminApp({
       tabs={TABS}
       activeTab={activeTab}
       onTabChange={onTabChange}
-      isDark={isDark}
-      onToggleTheme={onToggleTheme}
       isOnline={isOnline}
       realtimeStatus={board.realtimeStatus}
       onSignOut={onSignOut}
@@ -153,6 +151,8 @@ export function AdminApp({
       {activeTab === 'account' && (
         <AccountPanel
           context={context}
+          isDark={isDark}
+          onToggleTheme={onToggleTheme}
           displayTimezone={company.timezone}
           onDisplayTimezoneChange={handleAccountTimezoneChange}
           onSignOut={onSignOut}

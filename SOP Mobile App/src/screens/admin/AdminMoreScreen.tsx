@@ -42,7 +42,17 @@ export function AdminMoreScreen({
 
   useEffect(() => {
     setTimezone(company.timezone);
-  }, [company.timezone]);
+    setGrace(String(company.grace_minutes));
+    setUndo(String(company.undo_minutes));
+    setCutoff(String(company.day_cutoff_hours));
+    setNotice(company.notice || '');
+  }, [
+    company.timezone,
+    company.grace_minutes,
+    company.undo_minutes,
+    company.day_cutoff_hours,
+    company.notice,
+  ]);
 
   const handleSave = async (nextNotice: string | null) => {
     const parsed = companySettingsSchema.safeParse({

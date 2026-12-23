@@ -65,8 +65,6 @@ export function EmployeeApp({
       tabs={TABS}
       activeTab={activeTab}
       onTabChange={onTabChange}
-      isDark={isDark}
-      onToggleTheme={onToggleTheme}
       isOnline={isOnline}
       realtimeStatus={board.realtimeStatus}
       displayTimezone={displayTimezone}
@@ -102,6 +100,8 @@ export function EmployeeApp({
       {activeTab === 'account' && (
         <AccountPanel
           context={context}
+          isDark={isDark}
+          onToggleTheme={onToggleTheme}
           displayTimezone={displayTimezone}
           onDisplayTimezoneChange={handleDisplayTimezoneChange}
           onSignOut={onSignOut}

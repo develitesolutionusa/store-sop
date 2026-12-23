@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, Moon, Sun, Lock } from 'lucide-react';
+import { AlertCircle, Lock } from 'lucide-react';
 import { signInWithCredentials } from '@/src/api/auth';
 import { signInSchema } from '@/src/lib/schemas';
 import { LogoMark } from '@/src/components/ui/logo-mark';
@@ -17,14 +17,10 @@ export function LoginPage({
   forcedMessage,
   onClearForcedMessage,
   onSignedIn,
-  isDark,
-  onToggleTheme,
 }: {
   forcedMessage: string | null;
   onClearForcedMessage: () => void;
   onSignedIn: (ctx: UserContext) => void;
-  isDark: boolean;
-  onToggleTheme: () => void;
 }) {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -116,21 +112,13 @@ export function LoginPage({
           </div>
           <div className="flex items-center gap-2">
             <PWAInstallButton />
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="flex h-11 w-11 items-center justify-center rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] text-[var(--text-ink)] hover:bg-[var(--bg-secondary)] cursor-pointer transition-colors"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
           </div>
         </div>
       </header>
 
       <main className="mx-auto flex w-full max-w-7xl flex-1 items-center px-4 py-8 sm:px-6 lg:py-10 animate-fade-up">
         <div className="grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-[1.25fr_420px] lg:gap-14">
-          <section className="order-2 lg:order-1">
+          <section className="hidden lg:block lg:order-1">
             <div className="flex items-center gap-3 text-xs font-medium tracking-[0.04em] text-[var(--text-muted)]">
               <span
                 aria-hidden="true"
@@ -209,7 +197,7 @@ export function LoginPage({
             </div>
           </section>
 
-          <section className="order-1 lg:order-2 w-full">
+          <section className="order-1 lg:order-2 w-full max-w-[440px] mx-auto lg:max-w-none lg:mx-0">
             <Card padding="lg" style={{ boxShadow: 'var(--shadow-elevated)' }}>
               <div className="mb-6">
                 <h2 className="font-display text-2xl font-semibold text-[var(--text-ink)] text-balance">
@@ -313,8 +301,8 @@ export function LoginPage({
         </div>
       </main>
 
-      <footer className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 text-xs text-[var(--text-muted)]">
-        Store SOP · Opening &amp; Closing Shift Management
+      <footer className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 text-center text-xs text-[var(--text-muted)]">
+        Powered by Elite Solution USA
       </footer>
     </div>
   );

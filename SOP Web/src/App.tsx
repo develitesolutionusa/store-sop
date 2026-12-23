@@ -92,8 +92,6 @@ function AppRouter() {
           setContext(ctx);
           navigate(homePathForRole(ctx.role), true);
         }}
-        isDark={isDark}
-        onToggleTheme={toggleTheme}
       />
     );
   }

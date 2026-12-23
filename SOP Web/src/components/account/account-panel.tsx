@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Globe, KeyRound, LogOut } from 'lucide-react';
+import { Globe, KeyRound, LogOut, Moon, Sun } from 'lucide-react';
 import { fetchEmployeeSummaryStats } from '@/src/api/board';
 import { updateMyCode } from '@/src/api/auth';
 import { changeCodeSchema } from '@/src/lib/schemas';
@@ -17,11 +17,15 @@ import type { UserContext } from '@/src/types/domain';
 
 export function AccountPanel({
   context,
+  isDark,
+  onToggleTheme,
   displayTimezone,
   onDisplayTimezoneChange,
   onSignOut,
 }: {
   context: UserContext;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
   displayTimezone?: string;
   onDisplayTimezoneChange?: (nextTimezone: string) => void;
   onSignOut: () => void;
@@ -139,7 +143,31 @@ export function AccountPanel({
             </div>
           </dl>
 
-          <div className="mt-6 pt-4 border-t border-[var(--border-line)]">
+          <div className="mt-6 space-y-3 pt-4 border-t border-[var(--border-line)]">
+            {onToggleTheme && typeof isDark === 'boolean' && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium text-[var(--text-ink)]">Appearance</span>
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-secondary)] px-3.5 text-sm font-medium text-[var(--text-ink)] hover:bg-[var(--border-line)]/50 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8A317]"
+                >
+                  {isDark ? (
+                    <>
+                      <Sun className="h-4 w-4 text-[#E8A317]" />
+                      <span>Switch to light theme</span>
+                    </>
+                  ) : (
+                    <>
+                      <Moon className="h-4 w-4" />
+                      <span>Switch to dark theme</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
             <Button variant="ghost" onClick={onSignOut}>
               <LogOut className="h-4 w-4" />
               Sign out

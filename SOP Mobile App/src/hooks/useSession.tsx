@@ -31,7 +31,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshContext = useCallback(async (): Promise<UserContext | null> => {
-    const { context: nextCtx } = await fetchMyContext();
+    const { context: nextCtx, error } = await fetchMyContext();
+    if (error) {
+      return contextRef.current;
+    }
     if (!nextCtx) {
       await apiSignOut();
       setContext(null);
@@ -58,11 +61,31 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           if (active) setContext(null);
           return;
         }
-        const { context: nextCtx } = await fetchMyContext();
+        const { context: nextCtx, error } = await fetchMyContext();
         if (!active) return;
-        if (!nextCtx || !nextCtx.is_active || nextCtx.company?.status === 'paused') {
+        if (error) {
+          if (active) setContext(null);
+          return;
+        }
+        if (!nextCtx) {
           await apiSignOut();
           if (active) setContext(null);
+          return;
+        }
+        if (!nextCtx.is_active) {
+          await apiSignOut();
+          if (active) {
+            setContext(null);
+            setForcedMessage('This account is turned off. Please contact your manager.');
+          }
+          return;
+        }
+        if (nextCtx.company?.status === 'paused') {
+          await apiSignOut();
+          if (active) {
+            setContext(null);
+            setForcedMessage("This company's subscription is paused.");
+          }
           return;
         }
         setContext(nextCtx);

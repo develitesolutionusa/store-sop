@@ -1,9 +1,8 @@
-import { AlertCircle, Moon, Sun } from 'lucide-react-native';
+import { AlertCircle } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -32,7 +31,7 @@ export function LoginScreen({
   onClearForcedMessage: () => void;
   onSignedIn: (ctx: UserContext) => void;
 }) {
-  const { colors, isDark, toggleTheme } = useTheme();
+  const { colors } = useTheme();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -104,13 +103,6 @@ export function LoginScreen({
                 </Text>
               </View>
             </View>
-            <Pressable
-              accessibilityLabel={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              onPress={toggleTheme}
-              style={[styles.iconBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
-            >
-              {isDark ? <Sun size={18} color={colors.ink} /> : <Moon size={18} color={colors.ink} />}
-            </Pressable>
           </View>
 
           <AppCard style={styles.card}>
@@ -173,6 +165,10 @@ export function LoginScreen({
               style={{ marginTop: 20 }}
             />
           </AppCard>
+
+          <Text style={[styles.footer, { color: colors.muted }]}>
+            Powered by Elite Solution USA
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -205,14 +201,6 @@ const styles = StyleSheet.create({
   },
   brandSub: {
     fontSize: 12,
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   card: {
     padding: 22,
@@ -254,5 +242,11 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     paddingHorizontal: 14,
     fontSize: 15,
+  },
+  footer: {
+    marginTop: 24,
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '500',
   },
 });

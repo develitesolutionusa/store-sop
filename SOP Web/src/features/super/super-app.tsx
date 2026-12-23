@@ -61,8 +61,6 @@ export function SuperApp({
       tabs={TABS}
       activeTab={activeTab}
       onTabChange={onTabChange}
-      isDark={isDark}
-      onToggleTheme={onToggleTheme}
       isOnline={isOnline}
       displayTimezone={displayTimezone}
       onSignOut={onSignOut}
@@ -77,6 +75,8 @@ export function SuperApp({
       {activeTab === 'account' && (
         <AccountPanel
           context={context}
+          isDark={isDark}
+          onToggleTheme={onToggleTheme}
           displayTimezone={displayTimezone}
           onDisplayTimezoneChange={handleDisplayTimezoneChange}
           onSignOut={onSignOut}

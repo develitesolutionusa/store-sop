@@ -42,11 +42,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
 
     const { context: fetched, error } = await fetchMyContext();
-    if (error || !fetched) {
-      console.warn(
-        '[session] Failed to load context for active session:',
-        error || 'No profile context returned'
-      );
+    if (error) {
+      console.warn('[session] Temporary error refreshing context:', error);
+      return null;
+    }
+    if (!fetched) {
+      console.warn('[session] No profile context returned for active session.');
       await apiSignOut();
       setContext(null);
       return null;

@@ -1,5 +1,5 @@
 import React from 'react';
-import { LogOut, Moon, Sun, WifiOff, RefreshCw } from 'lucide-react';
+import { LogOut, WifiOff, RefreshCw } from 'lucide-react';
 import { LogoMark } from '@/src/components/ui/logo-mark';
 import { SegmentedTabs, type TabItem } from '@/src/components/ui/tabs';
 import { PWAInstallButton } from '@/src/components/ui/pwa-install-button';
@@ -14,8 +14,6 @@ interface AppShellProps<T extends string> {
   tabs: TabItem<T>[];
   activeTab: T;
   onTabChange: (tab: T) => void;
-  isDark: boolean;
-  onToggleTheme: () => void;
   isOnline: boolean;
   realtimeStatus?: RealtimeStatus;
   displayTimezone?: string;
@@ -29,8 +27,6 @@ export function AppShell<T extends string>({
   tabs,
   activeTab,
   onTabChange,
-  isDark,
-  onToggleTheme,
   isOnline,
   realtimeStatus,
   displayTimezone,
@@ -92,15 +88,6 @@ export function AppShell<T extends string>({
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton />
-
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="flex h-11 w-11 items-center justify-center rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] text-[var(--text-ink)] hover:bg-[var(--bg-secondary)] cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8A317]"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
 
             <div className="hidden lg:flex items-center gap-2 rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-secondary)] px-3 py-1.5 min-h-[44px]">
               <span className="text-xs font-medium text-[var(--text-ink)] max-w-[160px] truncate">

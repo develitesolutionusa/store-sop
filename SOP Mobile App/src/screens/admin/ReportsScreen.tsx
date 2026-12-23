@@ -74,6 +74,7 @@ export function ReportsScreen({
     load(false);
   }, [load]);
 
+  const activeChecklistIds = new Set(checklists.filter((c) => c.is_active).map((c) => c.id));
   const compByTask = new Map<string, TaskCompletion>();
   for (const c of completions) {
     if (!c.undone_at) compByTask.set(c.task_id, c);
@@ -89,7 +90,12 @@ export function ReportsScreen({
         comp: c as TaskCompletion | null,
       })),
     ...tasks
-      .filter((t) => !compByTask.has(t.id) && isDue(t, selectedDate, company))
+      .filter(
+        (t) =>
+          activeChecklistIds.has(t.checklist_id) &&
+          !compByTask.has(t.id) &&
+          isDue(t, selectedDate, company)
+      )
       .map((t) => ({
         key: `${selectedDate}-${t.id}`,
         title: t.title,

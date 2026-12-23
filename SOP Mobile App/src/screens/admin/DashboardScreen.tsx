@@ -71,20 +71,21 @@ export function DashboardScreen({
     return map;
   }, [completions]);
 
-  const activeChecklists = checklists.filter((c) => c.is_active);
-  const activeIds = new Set(activeChecklists.map((c) => c.id));
-
-  const dueTasks = useMemo(
-    () =>
-      tasks
-        .filter((t) => activeIds.has(t.checklist_id) && isDue(t, storeDate, company))
-        .sort(
-          (a, b) =>
-            parseTimeToStoreMinutes(a.scheduled_time, company.day_cutoff_hours) -
-            parseTimeToStoreMinutes(b.scheduled_time, company.day_cutoff_hours)
-        ),
-    [tasks, storeDate, company]
+  const activeChecklists = useMemo(
+    () => checklists.filter((c) => c.is_active),
+    [checklists]
   );
+
+  const dueTasks = useMemo(() => {
+    const activeIds = new Set(activeChecklists.map((c) => c.id));
+    return tasks
+      .filter((t) => activeIds.has(t.checklist_id) && isDue(t, storeDate, company))
+      .sort(
+        (a, b) =>
+          parseTimeToStoreMinutes(a.scheduled_time, company.day_cutoff_hours) -
+          parseTimeToStoreMinutes(b.scheduled_time, company.day_cutoff_hours)
+      );
+  }, [tasks, activeChecklists, storeDate, company]);
 
   const counts = useMemo(() => {
     let onTime = 0;

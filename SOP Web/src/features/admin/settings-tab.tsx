@@ -28,7 +28,17 @@ export function AdminSettingsTab({
 
   useEffect(() => {
     setTimezone(company.timezone);
-  }, [company.timezone]);
+    setGraceMinutes(String(company.grace_minutes));
+    setUndoMinutes(String(company.undo_minutes));
+    setDayCutoffHours(String(company.day_cutoff_hours));
+    setNotice(company.notice || '');
+  }, [
+    company.timezone,
+    company.grace_minutes,
+    company.undo_minutes,
+    company.day_cutoff_hours,
+    company.notice,
+  ]);
 
   const saveAll = async (nextNotice: string | null, isNoticeAction: boolean) => {
     const parsed = companySettingsSchema.safeParse({

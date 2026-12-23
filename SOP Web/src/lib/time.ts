@@ -134,12 +134,16 @@ export function formatClockInTz(
   includeTz = true
 ): string {
   const safeTz = isValidTimezone(timezone) ? timezone : 'America/Chicago';
-  const time = new Intl.DateTimeFormat('en-US', {
-    timeZone: safeTz,
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(instant);
-  return includeTz ? `${time} ${formatTimezoneShort(safeTz, instant)}` : time;
+  try {
+    const time = new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(instant);
+    return includeTz ? `${time} ${formatTimezoneShort(safeTz, instant)}` : time;
+  } catch {
+    return instant.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
 }
 
 function pad2(n: number): string {
@@ -157,32 +161,43 @@ export function getZonedParts(
   minute: number;
   second: number;
 } {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
-  const parts = formatter.formatToParts(instant);
-  const map: Record<string, string> = {};
-  for (const part of parts) {
-    if (part.type !== 'literal') {
-      map[part.type] = part.value;
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    const parts = formatter.formatToParts(instant);
+    const map: Record<string, string> = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') {
+        map[part.type] = part.value;
+      }
     }
+    const hourNum = Number(map.hour);
+    return {
+      year: Number(map.year),
+      month: Number(map.month),
+      day: Number(map.day),
+      hour: hourNum === 24 ? 0 : hourNum,
+      minute: Number(map.minute),
+      second: Number(map.second),
+    };
+  } catch {
+    return {
+      year: instant.getUTCFullYear(),
+      month: instant.getUTCMonth() + 1,
+      day: instant.getUTCDate(),
+      hour: instant.getUTCHours(),
+      minute: instant.getUTCMinutes(),
+      second: instant.getUTCSeconds(),
+    };
   }
-  const hourNum = Number(map.hour);
-  return {
-    year: Number(map.year),
-    month: Number(map.month),
-    day: Number(map.day),
-    hour: hourNum === 24 ? 0 : hourNum,
-    minute: Number(map.minute),
-    second: Number(map.second),
-  };
 }
 
 export function shiftIsoDate(isoDate: string, deltaDays: number): string {
@@ -259,21 +274,32 @@ export function formatScheduledTime(timeStr: string): string {
 }
 
 export function formatTimestampInTz(isoTimestamp: string, timezone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone || 'America/Chicago',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(new Date(isoTimestamp));
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone || 'America/Chicago',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(isoTimestamp));
+  } catch {
+    return new Date(isoTimestamp).toLocaleTimeString([], {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  }
 }
 
 export function formatDateTimeInTz(isoTimestamp: string, timezone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone || 'America/Chicago',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(new Date(isoTimestamp));
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone || 'America/Chicago',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(isoTimestamp));
+  } catch {
+    return new Date(isoTimestamp).toLocaleString();
+  }
 }
 
 export function isDue(
