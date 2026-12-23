@@ -1,7 +1,6 @@
 import { Camera, Check, CheckSquare, FileText, Megaphone, RotateCcw } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   RefreshControl,
@@ -10,6 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { AppLoader } from '../../components/ui/AppLoader';
 import { recordCompletion, undoCompletion } from '../../api/board';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
@@ -143,7 +143,7 @@ export function TodayScreen({
   if (loading) {
     return (
       <View style={[styles.center, { backgroundColor: colors.paper }]}>
-        <ActivityIndicator size="large" color={colors.saffron} />
+        <AppLoader label="Loading today's checklist..." />
       </View>
     );
   }

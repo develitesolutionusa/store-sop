@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Camera, RotateCcw, Users } from 'lucide-react';
+import { AppLoader } from '@/src/components/ui/loader';
 import { undoCompletion } from '@/src/api/board';
 import { fetchCompanyEmployees } from '@/src/api/employees';
 import { fetchCompletionsRange } from '@/src/api/reports';
@@ -176,13 +177,8 @@ export function AdminDashboardTab({
 
   if (loading) {
     return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="card-surface h-28 animate-pulse bg-[var(--bg-secondary)]" />
-          ))}
-        </div>
-        <div className="card-surface h-64 animate-pulse bg-[var(--bg-secondary)]" />
+      <div className="card-surface flex h-72 items-center justify-center">
+        <AppLoader label="Loading dashboard..." />
       </div>
     );
   }
@@ -402,7 +398,9 @@ export function AdminDashboardTab({
         </div>
 
         {scoreLoading ? (
-          <div className="p-5 text-sm text-[var(--text-muted)]">Loading scorecard...</div>
+          <div className="flex items-center justify-center p-8">
+            <AppLoader variant="ring" size={24} label="Loading scorecard..." />
+          </div>
         ) : scorecard.length === 0 ? (
           <div className="p-5 text-sm text-[var(--text-muted)]">
             No active employees yet. Add staff in the Employees tab.

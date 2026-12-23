@@ -1,7 +1,6 @@
 import { Calendar, Camera, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -9,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { AppLoader } from '../../components/ui/AppLoader';
 import { fetchBoardData } from '../../api/board';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
@@ -140,7 +140,7 @@ export function ReportsScreen({
       <TimezoneBanner timezone={company.timezone} now={now} />
 
       {loading ? (
-        <ActivityIndicator size="large" color={colors.saffron} style={{ marginTop: 40 }} />
+        <AppLoader label="Loading report..." style={{ marginTop: 40 }} />
       ) : error ? (
         <EmptyState
           icon={<Calendar size={22} color={colors.missed} />}

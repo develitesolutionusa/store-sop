@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppLoader } from '@/src/components/ui/loader';
 import {
   Building2,
   CheckCircle2,
@@ -337,7 +338,9 @@ export function SuperCompaniesTab() {
       </Card>
 
       {loading ? (
-        <div className="card-surface h-64 animate-pulse bg-[var(--bg-secondary)]" />
+        <div className="card-surface flex h-64 items-center justify-center">
+          <AppLoader label="Loading companies..." />
+        </div>
       ) : error ? (
         <EmptyState
           icon={<Building2 className="h-6 w-6" />}

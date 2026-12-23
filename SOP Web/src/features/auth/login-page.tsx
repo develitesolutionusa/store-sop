@@ -128,43 +128,83 @@ export function LoginPage({
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 items-center px-4 py-8 sm:px-6 lg:py-12 animate-fade-up">
-        <div className="grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-[1.1fr_440px] lg:gap-16">
-          <section className="order-2 lg:order-1 max-w-xl">
-            <p className="text-xs font-medium text-[var(--text-muted)]">
-              Restaurant &amp; Retail Shift Operations
-            </p>
-            <h1 className="mt-2 font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-semibold leading-[1.12] text-[var(--text-ink)] text-balance">
-              Opening &amp; closing shifts, verified in real time.
+      <main className="mx-auto flex w-full max-w-7xl flex-1 items-center px-4 py-8 sm:px-6 lg:py-10 animate-fade-up">
+        <div className="grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-[1.25fr_420px] lg:gap-14">
+          <section className="order-2 lg:order-1">
+            <div className="flex items-center gap-3 text-xs font-medium tracking-[0.04em] text-[var(--text-muted)]">
+              <span
+                aria-hidden="true"
+                className="h-px w-7 bg-[#B87A08] dark:bg-[#E8A317]"
+              />
+              <span>Why teams use Store SOP</span>
+            </div>
+
+            <h1 className="mt-4 font-display text-[2.2rem] sm:text-[2.65rem] lg:text-[3.15rem] font-semibold leading-[1.07] tracking-[-0.02em] text-[var(--text-ink)] text-balance max-w-2xl">
+              Every shift on time,{' '}
+              <span className="italic font-normal text-[#B87A08] dark:text-[#E8A317]">
+                zero guesswork.
+              </span>
             </h1>
-            <p className="mt-3 text-base leading-relaxed text-[var(--text-muted)]">
-              Give counter staff one-tap daily checklists, catch overdue tasks early, and export clean compliance logs for every location.
+
+            <p className="mt-4 max-w-[54ch] text-[15px] sm:text-base leading-[1.6] text-[var(--text-muted)]">
+              Replace paper clipboards and follow-up calls with a simple daily checklist app built for busy stores, managers, and multi-location owners.
             </p>
 
-            <div className="mt-8 divide-y divide-[var(--border-line)] border-t border-b border-[var(--border-line)]">
-              <div className="py-4">
-                <h2 className="font-sans text-sm font-semibold text-[var(--text-ink)]">
-                  01. One-tap counter execution
-                </h2>
-                <p className="mt-1 text-sm text-[var(--text-muted)]">
-                  Staff tap tasks done with optional photo proof and notes while server timestamps keep every shift honest.
-                </p>
+            <div className="mt-8 max-w-xl divide-y divide-[var(--border-line)] border-t border-b border-[var(--border-line)]">
+              <div className="grid grid-cols-[2.25rem_1fr] gap-3 py-4 items-start">
+                <span className="font-display text-base font-medium tabular-nums text-[#B87A08] dark:text-[#E8A317] leading-snug">
+                  01
+                </span>
+                <div>
+                  <h2 className="font-sans text-sm font-semibold text-[var(--text-ink)]">
+                    Zero missed tasks
+                  </h2>
+                  <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
+                    Opening and closing steps stay visible until every item is completed.
+                  </p>
+                </div>
               </div>
-              <div className="py-4">
-                <h2 className="font-sans text-sm font-semibold text-[var(--text-ink)]">
-                  02. Store-day cutoff &amp; late alerts
-                </h2>
-                <p className="mt-1 text-sm text-[var(--text-muted)]">
-                  Late-night closing tasks after midnight stay on the right business day with live overdue visibility for managers.
-                </p>
+
+              <div className="grid grid-cols-[2.25rem_1fr] gap-3 py-4 items-start">
+                <span className="font-display text-base font-medium tabular-nums text-[#B87A08] dark:text-[#E8A317] leading-snug">
+                  02
+                </span>
+                <div>
+                  <h2 className="font-sans text-sm font-semibold text-[var(--text-ink)]">
+                    True accountability
+                  </h2>
+                  <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
+                    Server timestamps, photo proof, and notes confirm real completion.
+                  </p>
+                </div>
               </div>
-              <div className="py-4">
-                <h2 className="font-sans text-sm font-semibold text-[var(--text-ink)]">
-                  03. Instant CSV &amp; PDF reports
-                </h2>
-                <p className="mt-1 text-sm text-[var(--text-muted)]">
-                  Review staff scorecards, audit logs, and multi-day reports across teams in seconds.
-                </p>
+
+              <div className="grid grid-cols-[2.25rem_1fr] gap-3 py-4 items-start">
+                <span className="font-display text-base font-medium tabular-nums text-[#B87A08] dark:text-[#E8A317] leading-snug">
+                  03
+                </span>
+                <div>
+                  <h2 className="font-sans text-sm font-semibold text-[var(--text-ink)]">
+                    Save manager time
+                  </h2>
+                  <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
+                    Spot overdue or late tasks instantly without chasing staff updates.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-[2.25rem_1fr] gap-3 py-4 items-start">
+                <span className="font-display text-base font-medium tabular-nums text-[#B87A08] dark:text-[#E8A317] leading-snug">
+                  04
+                </span>
+                <div>
+                  <h2 className="font-sans text-sm font-semibold text-[var(--text-ink)]">
+                    Audit-ready anytime
+                  </h2>
+                  <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
+                    Export clean CSV/PDF reports and staff scorecards in one click.
+                  </p>
+                </div>
               </div>
             </div>
           </section>

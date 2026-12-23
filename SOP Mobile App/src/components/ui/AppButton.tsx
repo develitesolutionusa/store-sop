@@ -1,11 +1,11 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
   type ViewStyle,
 } from 'react-native';
+import { ButtonSpinner } from './AppLoader';
 import { useTheme } from '../../hooks/useTheme';
 import { RADIUS } from '../../theme/tokens';
 
@@ -73,7 +73,7 @@ export function AppButton({
       ]}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={textColor} />
+        <ButtonSpinner size={18} color={textColor} />
       ) : (
         <>
           {icon}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollText } from 'lucide-react';
+import { AppLoader } from '@/src/components/ui/loader';
 import { fetchCompanyAuditLog, fetchCompanyProfilesMap } from '@/src/api/reports';
 import { formatDateTimeInTz, formatTimezoneShort } from '@/src/lib/time';
 import { Card } from '@/src/components/ui/card';
@@ -81,7 +82,11 @@ export function AdminAuditTab({ company }: { company: Company }) {
   }, [load]);
 
   if (loading) {
-    return <div className="card-surface h-64 animate-pulse bg-[var(--bg-secondary)]" />;
+    return (
+      <div className="card-surface flex h-64 items-center justify-center">
+        <AppLoader label="Loading audit log..." />
+      </div>
+    );
   }
 
   if (error) {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Archive, Eye, EyeOff, ListChecks, Plus, RotateCcw, Save } from 'lucide-react';
+import { AppLoader } from '@/src/components/ui/loader';
 import {
   archiveTask,
   createChecklist,
@@ -605,7 +606,11 @@ export function AdminTasksTab({
   };
 
   if (loading) {
-    return <div className="card-surface h-64 animate-pulse bg-[var(--bg-secondary)]" />;
+    return (
+      <div className="card-surface flex h-64 items-center justify-center">
+        <AppLoader label="Loading checklists & tasks..." />
+      </div>
+    );
   }
 
   if (error) {

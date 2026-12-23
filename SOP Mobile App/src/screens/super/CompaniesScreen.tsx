@@ -9,7 +9,6 @@ import {
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   RefreshControl,
@@ -19,6 +18,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { AppLoader } from '../../components/ui/AppLoader';
 import {
   createCompany,
   fetchAllAdminProfiles,
@@ -196,7 +196,7 @@ export function CompaniesScreen() {
       </AppCard>
 
       {loading ? (
-        <ActivityIndicator size="large" color={colors.saffron} style={{ marginTop: 28 }} />
+        <AppLoader label="Loading companies..." style={{ marginTop: 28 }} />
       ) : error ? (
         <EmptyState
           icon={<Building2 size={22} color={colors.missed} />}

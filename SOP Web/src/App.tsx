@@ -5,6 +5,7 @@ import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 import { useIdleLogout } from '@/src/hooks/useIdleLogout';
 import { ToastProvider } from '@/src/components/ui/toast';
 import { LogoMark } from '@/src/components/ui/logo-mark';
+import { AppLoader } from '@/src/components/ui/loader';
 import { LoginPage } from '@/src/features/auth/login-page';
 import { EmployeeApp } from '@/src/features/employee/employee-app';
 import { AdminApp } from '@/src/features/admin/admin-app';
@@ -75,9 +76,9 @@ function AppRouter() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 p-6">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6">
         <LogoMark size="lg" />
-        <p className="text-sm text-[var(--text-muted)]">Loading Store SOP...</p>
+        <AppLoader label="Loading Store SOP..." />
       </div>
     );
   }

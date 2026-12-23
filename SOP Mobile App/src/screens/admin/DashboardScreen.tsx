@@ -1,7 +1,6 @@
 import { Camera, LayoutDashboard, RotateCcw } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   RefreshControl,
   ScrollView,
@@ -9,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { AppLoader } from '../../components/ui/AppLoader';
 import { undoCompletion } from '../../api/board';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
@@ -122,7 +122,7 @@ export function DashboardScreen({
   if (loading) {
     return (
       <View style={[styles.center, { backgroundColor: colors.paper }]}>
-        <ActivityIndicator size="large" color={colors.saffron} />
+        <AppLoader label="Loading dashboard..." />
       </View>
     );
   }

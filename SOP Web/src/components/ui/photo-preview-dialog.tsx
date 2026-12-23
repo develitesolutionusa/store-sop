@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getSignedPhotoUrl } from '@/src/api/photos';
 import { Dialog } from '@/src/components/ui/dialog';
 import { Button } from '@/src/components/ui/button';
+import { AppLoader } from '@/src/components/ui/loader';
 
 export function PhotoPreviewDialog({
   photoPath,
@@ -48,8 +49,8 @@ export function PhotoPreviewDialog({
       maxWidthClass="max-w-2xl"
     >
       {loading && (
-        <div className="flex h-64 items-center justify-center rounded-[12px] bg-[var(--bg-secondary)] text-sm text-[var(--text-muted)]">
-          Loading photo...
+        <div className="flex h-64 items-center justify-center rounded-[12px] bg-[var(--bg-secondary)]">
+          <AppLoader variant="ring" size={30} label="Loading photo..." />
         </div>
       )}
       {error && (

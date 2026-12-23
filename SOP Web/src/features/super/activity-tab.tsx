@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
+import { AppLoader } from '@/src/components/ui/loader';
 import { fetchPlatformAuditLog } from '@/src/api/companies';
 import {
   detectDeviceTimezone,
@@ -99,7 +100,11 @@ export function SuperActivityTab({
   }, [load]);
 
   if (loading) {
-    return <div className="card-surface h-64 animate-pulse bg-[var(--bg-secondary)]" />;
+    return (
+      <div className="card-surface flex h-64 items-center justify-center">
+        <AppLoader label="Loading platform activity..." />
+      </div>
+    );
   }
 
   if (error) {

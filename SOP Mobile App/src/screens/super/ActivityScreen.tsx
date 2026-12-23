@@ -2,13 +2,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Activity } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { AppLoader } from '../../components/ui/AppLoader';
 import { fetchPlatformAuditLog } from '../../api/companies';
 import { AppCard } from '../../components/ui/AppCard';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -80,7 +80,7 @@ export function ActivityScreen({
   if (loading) {
     return (
       <View style={[styles.center, { backgroundColor: colors.paper }]}>
-        <ActivityIndicator size="large" color={colors.saffron} />
+        <AppLoader label="Loading platform activity..." />
       </View>
     );
   }

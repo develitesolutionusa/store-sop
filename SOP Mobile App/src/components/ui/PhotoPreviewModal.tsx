@@ -1,7 +1,6 @@
 import { X } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   Modal,
   Pressable,
@@ -9,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { AppLoader } from './AppLoader';
 import { getSignedPhotoUrl } from '../../api/photos';
 import { useTheme } from '../../hooks/useTheme';
 import { RADIUS } from '../../theme/tokens';
@@ -69,7 +69,7 @@ export function PhotoPreviewModal({
           </View>
           <View style={[styles.imageBox, { backgroundColor: colors.secondary }]}>
             {loading ? (
-              <ActivityIndicator size="large" color={colors.saffron} />
+              <AppLoader variant="circle" size={38} label="Loading photo..." />
             ) : error ? (
               <Text style={[styles.error, { color: colors.missed }]}>{error}</Text>
             ) : url ? (

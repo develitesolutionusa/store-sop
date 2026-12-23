@@ -1,7 +1,6 @@
 import { KeyRound, UserCheck, UserPlus, Users, UserX } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   RefreshControl,
   ScrollView,
@@ -10,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { AppLoader } from '../../components/ui/AppLoader';
 import {
   createEmployee,
   fetchCompanyEmployees,
@@ -158,7 +158,7 @@ export function EmployeesScreen({ company }: { company: Company }) {
       </AppCard>
 
       {loading ? (
-        <ActivityIndicator size="large" color={colors.saffron} style={{ marginTop: 28 }} />
+        <AppLoader label="Loading staff directory..." style={{ marginTop: 28 }} />
       ) : error ? (
         <EmptyState
           icon={<Users size={22} color={colors.missed} />}

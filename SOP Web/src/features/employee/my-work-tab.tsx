@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Camera, History } from 'lucide-react';
+import { AppLoader } from '@/src/components/ui/loader';
 import { fetchEmployeeHistory } from '@/src/api/board';
 import {
   formatTimestampInTz,
@@ -47,7 +48,11 @@ export function MyWorkTab({
   }, [userId]);
 
   if (loading) {
-    return <div className="card-surface h-64 animate-pulse bg-[var(--bg-secondary)]" />;
+    return (
+      <div className="card-surface flex h-64 items-center justify-center">
+        <AppLoader label="Loading work history..." />
+      </div>
+    );
   }
 
   if (error) {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AppLoader } from '@/src/components/ui/loader';
 import {
   Camera,
   CheckCircle2,
@@ -218,13 +219,8 @@ export function EmployeeTodayTab({
 
   if (loading) {
     return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="card-surface h-28 animate-pulse bg-[var(--bg-secondary)]" />
-          ))}
-        </div>
-        <div className="card-surface h-64 animate-pulse bg-[var(--bg-secondary)]" />
+      <div className="card-surface flex h-72 items-center justify-center">
+        <AppLoader label="Loading today's checklist..." />
       </div>
     );
   }

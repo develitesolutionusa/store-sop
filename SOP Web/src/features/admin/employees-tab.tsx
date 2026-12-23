@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { KeyRound, UserCheck, UserPlus, UserX, Users } from 'lucide-react';
+import { AppLoader } from '@/src/components/ui/loader';
 import {
   createEmployee,
   fetchCompanyEmployees,
@@ -329,7 +330,9 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
       </Card>
 
       {loading ? (
-        <div className="card-surface h-48 animate-pulse bg-[var(--bg-secondary)]" />
+        <div className="card-surface flex h-48 items-center justify-center">
+          <AppLoader label="Loading staff directory..." />
+        </div>
       ) : error ? (
         <EmptyState
           icon={<Users className="h-6 w-6" />}

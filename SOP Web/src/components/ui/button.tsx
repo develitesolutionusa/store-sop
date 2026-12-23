@@ -1,4 +1,5 @@
 import React from 'react';
+import { ButtonSpinner } from '@/src/components/ui/loader';
 
 type ButtonVariant = 'primary' | 'ghost' | 'secondary' | 'danger';
 type ButtonSize = 'sm' | 'md' | 'lg';
@@ -42,12 +43,7 @@ export function Button({
       className={`inline-flex items-center justify-center gap-2 rounded-[12px] whitespace-nowrap shrink-0 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8A317] disabled:opacity-50 disabled:cursor-not-allowed ${sizeClasses} ${variantClasses} ${className}`}
       {...props}
     >
-      {loading && (
-        <span
-          aria-hidden="true"
-          className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin"
-        />
-      )}
+      {loading && <ButtonSpinner size={size === 'sm' ? 14 : 16} />}
       {children}
     </button>
   );

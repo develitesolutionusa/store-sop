@@ -1,8 +1,9 @@
 import { NavigationContainer } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AppLoader } from './src/components/ui/AppLoader';
 import { LogoMark } from './src/components/ui/LogoMark';
 import { SessionProvider, useSession } from './src/hooks/useSession';
 import { ThemeProvider, useTheme } from './src/hooks/useTheme';
@@ -28,8 +29,7 @@ function RootNavigator() {
     return (
       <View style={[styles.loading, { backgroundColor: colors.paper }]}>
         <LogoMark size={56} />
-        <ActivityIndicator size="small" color={colors.saffron} style={{ marginTop: 16 }} />
-        <Text style={[styles.loadingText, { color: colors.muted }]}>Loading Store SOP...</Text>
+        <AppLoader style={{ marginTop: 18 }} label="Loading Store SOP..." />
         <StatusBar style={isDark ? 'light' : 'dark'} />
       </View>
     );
@@ -86,9 +86,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-  },
-  loadingText: {
-    fontSize: 13,
-    fontWeight: '500',
   },
 });

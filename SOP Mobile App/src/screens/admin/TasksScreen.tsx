@@ -1,7 +1,6 @@
 import { Archive, ListChecks, Plus, RotateCcw } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   RefreshControl,
@@ -12,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { AppLoader } from '../../components/ui/AppLoader';
 import { archiveTask, createChecklist, createTask, restoreTask } from '../../api/tasks';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
@@ -127,7 +127,7 @@ export function TasksScreen({
   if (loading) {
     return (
       <View style={[styles.center, { backgroundColor: colors.paper }]}>
-        <ActivityIndicator size="large" color={colors.saffron} />
+        <AppLoader label="Loading checklists & tasks..." />
       </View>
     );
   }

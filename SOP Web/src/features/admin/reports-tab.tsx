@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, Camera, Download, FileSpreadsheet, FileText, RotateCcw } from 'lucide-react';
+import { AppLoader } from '@/src/components/ui/loader';
 import { fetchBoardData, undoCompletion } from '@/src/api/board';
 import { fetchCompletionsRange } from '@/src/api/reports';
 import {
@@ -415,7 +416,9 @@ export function AdminReportsTab({
       </div>
 
       {loading ? (
-        <div className="card-surface h-64 animate-pulse bg-[var(--bg-secondary)]" />
+        <div className="card-surface flex h-64 items-center justify-center">
+          <AppLoader label="Loading report..." />
+        </div>
       ) : error ? (
         <EmptyState
           icon={<Download className="h-6 w-6" />}
