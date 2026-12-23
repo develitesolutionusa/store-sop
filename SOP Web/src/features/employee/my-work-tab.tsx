@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Camera, History } from 'lucide-react';
 import { fetchEmployeeHistory } from '@/src/api/board';
-import { formatTimestampInTz, minutesLate } from '@/src/lib/time';
+import {
+  formatTimestampInTz,
+  formatTimezoneShort,
+  minutesAfterScheduledInTz,
+  minutesLate,
+} from '@/src/lib/time';
 import { Card } from '@/src/components/ui/card';
 import { StatusPill } from '@/src/components/ui/status-badge';
 import { EmptyState } from '@/src/components/ui/empty-state';
@@ -12,10 +17,13 @@ import type { Company, TaskCompletion } from '@/src/types/domain';
 export function MyWorkTab({
   userId,
   company,
+  displayTimezone,
 }: {
   userId: string;
   company: Company;
+  displayTimezone?: string;
 }) {
+  const activeTz = displayTimezone || company.timezone;
   const [rows, setRows] = useState<TaskCompletion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,13 +79,17 @@ export function MyWorkTab({
             Last {rows.length} check-offs
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
-            Showing your recent completed tasks
+            Showing your recent completed tasks · Times in {formatTimezoneShort(activeTz)} ({activeTz})
           </p>
         </div>
 
         <ul className="divide-y divide-[var(--border-line)]">
           {rows.map((item) => {
-            const isLate = item.minutes_after_scheduled > company.grace_minutes;
+            const useTzCalc = activeTz !== company.timezone;
+            const minsAfter = useTzCalc
+              ? minutesAfterScheduledInTz(item, activeTz, company.day_cutoff_hours)
+              : item.minutes_after_scheduled;
+            const isLate = minsAfter > company.grace_minutes;
             const status = isLate ? 'late' : 'on_time';
 
             return (
@@ -92,7 +104,8 @@ export function MyWorkTab({
                   <p className="mt-0.5 text-xs text-[var(--text-muted)] tabular-nums">
                     {item.store_date}
                     <span aria-hidden="true"> · </span>
-                    Done at {formatTimestampInTz(item.completed_at, company.timezone)}
+                    Done at {formatTimestampInTz(item.completed_at, activeTz)}{' '}
+                    {formatTimezoneShort(activeTz, new Date(item.completed_at))}
                   </p>
                   {item.note && (
                     <p className="mt-1 text-xs text-[var(--text-ink)]">
@@ -119,7 +132,14 @@ export function MyWorkTab({
                   )}
                   <StatusPill
                     status={status}
-                    minutesLateCount={minutesLate(item)}
+                    minutesLateCount={
+                      activeTz !== company.timezone
+                        ? minutesLate(item, {
+                            timezone: activeTz,
+                            dayCutoffHours: company.day_cutoff_hours,
+                          })
+                        : minutesLate(item)
+                    }
                   />
                 </div>
               </li>

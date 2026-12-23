@@ -15,10 +15,12 @@ import { AppCard } from '../../components/ui/AppCard';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PhotoPreviewModal } from '../../components/ui/PhotoPreviewModal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { TimezoneBanner } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
 import {
   formatScheduledTime,
   formatTimestampInTz,
+  formatTimezoneShort,
   isDue,
   minutesLate,
   parseTimeToStoreMinutes,
@@ -135,6 +137,8 @@ export function ReportsScreen({
         </Pressable>
       </AppCard>
 
+      <TimezoneBanner timezone={company.timezone} now={now} />
+
       {loading ? (
         <ActivityIndicator size="large" color={colors.saffron} style={{ marginTop: 40 }} />
       ) : error ? (
@@ -180,7 +184,7 @@ export function ReportsScreen({
                   <Text style={[styles.title, { color: colors.ink }]}>{r.title}</Text>
                   <Text style={[styles.sub, { color: colors.muted }]}>
                     {r.comp
-                      ? `${r.comp.completed_by_name_snapshot} at ${formatTimestampInTz(r.comp.completed_at, company.timezone)}`
+                      ? `${r.comp.completed_by_name_snapshot} at ${formatTimestampInTz(r.comp.completed_at, company.timezone)} ${formatTimezoneShort(company.timezone, new Date(r.comp.completed_at))}`
                       : 'Not marked done'}
                   </Text>
                   {r.comp?.note ? (

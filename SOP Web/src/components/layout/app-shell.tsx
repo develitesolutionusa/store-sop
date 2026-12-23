@@ -4,7 +4,7 @@ import { LogoMark } from '@/src/components/ui/logo-mark';
 import { SegmentedTabs, type TabItem } from '@/src/components/ui/tabs';
 import { PWAInstallButton } from '@/src/components/ui/pwa-install-button';
 import { Button } from '@/src/components/ui/button';
-import { storeNow } from '@/src/lib/time';
+import { formatTimezoneShort, storeNow } from '@/src/lib/time';
 import type { RealtimeStatus } from '@/src/hooks/useBoard';
 import type { UserContext } from '@/src/types/domain';
 
@@ -18,6 +18,7 @@ interface AppShellProps<T extends string> {
   onToggleTheme: () => void;
   isOnline: boolean;
   realtimeStatus?: RealtimeStatus;
+  displayTimezone?: string;
   onSignOut: () => void;
   children: React.ReactNode;
 }
@@ -32,16 +33,28 @@ export function AppShell<T extends string>({
   onToggleTheme,
   isOnline,
   realtimeStatus,
+  displayTimezone,
   onSignOut,
   children,
 }: AppShellProps<T>) {
-  const dateLabel = context.company
-    ? storeNow(context.company).dateLabel
+  const nowInstant = new Date();
+  const activeTz = displayTimezone || context.company?.timezone;
+  const storeClock = context.company && activeTz
+    ? storeNow(
+        { timezone: activeTz, day_cutoff_hours: context.company.day_cutoff_hours },
+        nowInstant
+      )
+    : null;
+  const dateLabel = storeClock
+    ? storeClock.dateLabel
     : new Intl.DateTimeFormat('en-US', {
         weekday: 'short',
         month: 'short',
         day: 'numeric',
-      }).format(new Date());
+      }).format(nowInstant);
+  const tzBadge = activeTz && storeClock
+    ? `${storeClock.wallLabel} ${formatTimezoneShort(activeTz, nowInstant)}`
+    : null;
 
   const roleLabel =
     context.role === 'super_admin'
@@ -65,6 +78,14 @@ export function AppShell<T extends string>({
                 <span aria-hidden="true"> · </span>
                 <span className="hidden sm:inline">{context.full_name} · </span>
                 <span>{dateLabel}</span>
+                {tzBadge && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span className="tabular-nums font-medium text-[var(--text-ink)]">
+                      {tzBadge}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
           </div>

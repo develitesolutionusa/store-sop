@@ -1,6 +1,7 @@
 import {
   Building2,
   CheckCircle2,
+  Globe,
   KeyRound,
   PauseCircle,
   PlayCircle,
@@ -24,6 +25,7 @@ import {
   fetchAllCompanies,
   fetchPlatformOverview,
   setCompanyStatus,
+  updateCompany,
 } from '../../api/companies';
 import { resetUserCode } from '../../api/employees';
 import { AppButton } from '../../components/ui/AppButton';
@@ -31,9 +33,10 @@ import { AppCard } from '../../components/ui/AppCard';
 import { CodeCardModal } from '../../components/ui/CodeCardModal';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { StatCard } from '../../components/ui/StatCard';
+import { TimezonePickerModal } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
 import { createCompanySchema } from '../../lib/schemas';
-import { formatRelativeTime } from '../../lib/time';
+import { formatClockInTz, formatRelativeTime, formatTimezoneShort } from '../../lib/time';
 import { RADIUS } from '../../theme/tokens';
 import type {
   CodeCardPayload,
@@ -61,6 +64,7 @@ export function CompaniesScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [codeCard, setCodeCard] = useState<CodeCardPayload | null>(null);
+  const [tzCompany, setTzCompany] = useState<Company | null>(null);
 
   const load = useCallback(async (isPull = false) => {
     if (isPull) setRefreshing(true);
@@ -243,6 +247,20 @@ export function CompaniesScreen() {
                   {c.admin_email} · {ov?.employees ?? 0} staff · {ov?.done_today ?? 0} today ·{' '}
                   {formatRelativeTime(ov?.last_checkoff ?? null)}
                 </Text>
+                <Pressable
+                  disabled={busyId === c.id}
+                  onPress={() => setTzCompany(c)}
+                  style={[
+                    styles.tzRow,
+                    { backgroundColor: colors.paper, borderColor: colors.border },
+                  ]}
+                >
+                  <Globe size={14} color={colors.saffron} />
+                  <Text style={[styles.tzText, { color: colors.ink }]} numberOfLines={1}>
+                    {c.timezone} · {formatClockInTz(new Date(), c.timezone)}
+                  </Text>
+                  <Text style={[styles.tzChange, { color: colors.lateText }]}>Change</Text>
+                </Pressable>
                 <View style={styles.btnRow}>
                   <AppButton
                     label={isPaused ? 'Resume' : 'Pause'}
@@ -306,6 +324,30 @@ export function CompaniesScreen() {
         </AppCard>
       )}
 
+      <TimezonePickerModal
+        visible={Boolean(tzCompany)}
+        title={tzCompany ? `Time zone: ${tzCompany.name}` : 'Select time zone'}
+        selected={tzCompany?.timezone ?? 'America/Chicago'}
+        onClose={() => setTzCompany(null)}
+        onSelect={async (nextTz) => {
+          if (!tzCompany || nextTz === tzCompany.timezone) return;
+          const target = tzCompany;
+          setBusyId(target.id);
+          try {
+            await updateCompany(target.id, { timezone: nextTz });
+            await load(false);
+            Alert.alert(
+              'Time zone updated',
+              `${target.name} is now set to ${nextTz} (${formatTimezoneShort(nextTz)}).`
+            );
+          } catch (err) {
+            Alert.alert('Error', err instanceof Error ? err.message : 'Could not update time zone.');
+          } finally {
+            setBusyId(null);
+          }
+        }}
+      />
+
       <CodeCardModal payload={codeCard} onClose={() => setCodeCard(null)} />
     </ScrollView>
   );
@@ -354,5 +396,16 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   meta: { fontSize: 12 },
+  tzRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 10,
+    minHeight: 40,
+  },
+  tzText: { flex: 1, fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  tzChange: { fontSize: 12, fontWeight: '700' },
   btnRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
 });

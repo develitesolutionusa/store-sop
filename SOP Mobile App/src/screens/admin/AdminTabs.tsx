@@ -7,6 +7,7 @@ import {
   Users,
 } from 'lucide-react-native';
 import React from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBoard } from '../../hooks/useBoard';
 import { useTheme } from '../../hooks/useTheme';
 import type { UserContext } from '../../types/domain';
@@ -28,6 +29,8 @@ export function AdminTabs({
   onSignOut: () => void;
 }) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
   const company = context.company!;
   const board = useBoard(company, { includeInactiveChecklists: true });
 
@@ -37,11 +40,12 @@ export function AdminTabs({
         headerStyle: { backgroundColor: colors.card },
         headerTintColor: colors.ink,
         headerShadowVisible: false,
+        tabBarHideOnKeyboard: true,
         tabBarStyle: {
           backgroundColor: colors.card,
           borderTopColor: colors.border,
-          height: 64,
-          paddingBottom: 8,
+          height: 58 + bottomPad,
+          paddingBottom: bottomPad,
           paddingTop: 6,
         },
         tabBarActiveTintColor: colors.saffron,
@@ -57,7 +61,7 @@ export function AdminTabs({
           tabBarIcon: ({ color, size }) => <LayoutDashboard color={color} size={size} />,
         }}
       >
-        {() => (
+        {({ navigation }) => (
           <DashboardScreen
             company={company}
             storeDate={board.storeDate}
@@ -71,6 +75,7 @@ export function AdminTabs({
             onRetry={board.reload}
             onRefreshPull={board.reloadPull}
             onChanged={board.reloadSilent}
+            onOpenSettings={() => navigation.navigate('Settings')}
           />
         )}
       </Tab.Screen>

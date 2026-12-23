@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollText } from 'lucide-react';
 import { fetchCompanyAuditLog, fetchCompanyProfilesMap } from '@/src/api/reports';
-import { formatDateTimeInTz } from '@/src/lib/time';
+import { formatDateTimeInTz, formatTimezoneShort } from '@/src/lib/time';
 import { Card } from '@/src/components/ui/card';
 import { Button } from '@/src/components/ui/button';
 import { EmptyState } from '@/src/components/ui/empty-state';
@@ -112,7 +112,7 @@ export function AdminAuditTab({ company }: { company: Company }) {
           Company audit log
         </h2>
         <span className="text-xs text-[var(--text-muted)] tabular-nums">
-          Latest {logs.length} events
+          Latest {logs.length} events · Times in {formatTimezoneShort(company.timezone)}
         </span>
       </div>
 
@@ -130,7 +130,10 @@ export function AdminAuditTab({ company }: { company: Company }) {
                 <span>{formatAuditSentence(entry)}</span>
               </p>
               <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
-                {formatDateTimeInTz(entry.created_at, company.timezone)}
+                {formatDateTimeInTz(entry.created_at, company.timezone)}{' '}
+                <span className="opacity-75">
+                  {formatTimezoneShort(company.timezone, new Date(entry.created_at))}
+                </span>
               </span>
             </li>
           );

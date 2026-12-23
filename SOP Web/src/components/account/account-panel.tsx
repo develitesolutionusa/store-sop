@@ -1,19 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, LogOut } from 'lucide-react';
+import { Globe, KeyRound, LogOut } from 'lucide-react';
 import { fetchEmployeeSummaryStats } from '@/src/api/board';
 import { updateMyCode } from '@/src/api/auth';
 import { changeCodeSchema } from '@/src/lib/schemas';
+import {
+  detectDeviceTimezone,
+  formatClockInTz,
+  formatTimezoneShort,
+} from '@/src/lib/time';
 import { Card } from '@/src/components/ui/card';
 import { StatCard } from '@/src/components/ui/stat-card';
 import { Button } from '@/src/components/ui/button';
+import { SearchableTimezonePicker } from '@/src/components/ui/timezone-bar';
 import { useToast } from '@/src/components/ui/toast';
 import type { UserContext } from '@/src/types/domain';
 
 export function AccountPanel({
   context,
+  displayTimezone,
+  onDisplayTimezoneChange,
   onSignOut,
 }: {
   context: UserContext;
+  displayTimezone?: string;
+  onDisplayTimezoneChange?: (nextTimezone: string) => void;
   onSignOut: () => void;
 }) {
   const { pushToast } = useToast();
@@ -21,6 +31,13 @@ export function AccountPanel({
   const [confirmCode, setConfirmCode] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const storeTz = context.company?.timezone ?? 'America/Chicago';
+  const deviceTz = detectDeviceTimezone();
+  const [selectedTz, setSelectedTz] = useState(displayTimezone ?? storeTz);
+
+  useEffect(() => {
+    if (displayTimezone) setSelectedTz(displayTimezone);
+  }, [displayTimezone]);
 
   const [stats, setStats] = useState<{
     total: number;
@@ -190,6 +207,101 @@ export function AccountPanel({
           </form>
         </Card>
       </div>
+
+      {onDisplayTimezoneChange && (
+        <Card padding="lg">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Globe className="h-5 w-5 text-[#E8A317]" />
+              <h2 className="font-display text-xl font-semibold text-[var(--text-ink)]">
+                My time zone
+              </h2>
+            </div>
+            <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums">
+              Active: {formatClockInTz(new Date(), displayTimezone ?? storeTz)}
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            {context.role === 'admin'
+              ? 'Search and select your country, city, or area. Saving updates your store time zone and all check-in, check-out, overdue, and late checks.'
+              : context.role === 'super_admin'
+                ? 'Search and select your country, city, or area for platform clocks and Activity logs. To change an individual store, use Companies.'
+                : 'Search and select your country, city, or area. Your clock, check-in/check-out times, overdue, and late checks automatically update to match.'}
+          </p>
+
+          <div className="mt-4 max-w-2xl space-y-4">
+            <SearchableTimezonePicker
+              id="account-timezone"
+              value={selectedTz}
+              onChange={setSelectedTz}
+            />
+
+            <p className="text-xs text-[var(--text-muted)] tabular-nums">
+              Selected time:{' '}
+              <strong className="font-semibold text-[var(--text-ink)]">
+                {formatClockInTz(new Date(), selectedTz)}
+              </strong>{' '}
+              ({selectedTz})
+              {selectedTz !== storeTz && (
+                <>
+                  {' · '}Store time:{' '}
+                  <strong className="font-medium text-[var(--text-ink)]">
+                    {formatClockInTz(new Date(), storeTz)}
+                  </strong>
+                </>
+              )}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                disabled={selectedTz === (displayTimezone ?? storeTz)}
+                onClick={() => {
+                  onDisplayTimezoneChange(selectedTz);
+                  pushToast({
+                    tone: 'success',
+                    message: `Your time zone is now ${selectedTz} (${formatTimezoneShort(selectedTz)}).`,
+                  });
+                }}
+              >
+                Save time zone
+              </Button>
+              {selectedTz !== deviceTz && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setSelectedTz(deviceTz);
+                    onDisplayTimezoneChange(deviceTz);
+                    pushToast({
+                      tone: 'success',
+                      message: `Set to your device time zone (${deviceTz}).`,
+                    });
+                  }}
+                >
+                  Use my device ({deviceTz})
+                </Button>
+              )}
+              {(displayTimezone ?? storeTz) !== storeTz && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setSelectedTz(storeTz);
+                    onDisplayTimezoneChange(storeTz);
+                    pushToast({
+                      tone: 'info',
+                      message: `Reset to store time zone (${storeTz}).`,
+                    });
+                  }}
+                >
+                  Reset to store time zone
+                </Button>
+              )}
+            </div>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

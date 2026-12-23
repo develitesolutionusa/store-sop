@@ -17,11 +17,13 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ProgressBar } from '../../components/ui/ProgressBar';
 import { StatCard } from '../../components/ui/StatCard';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { TimezoneBanner } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
 import {
   canUndoCompletion,
   formatScheduledTime,
   formatTimestampInTz,
+  formatTimezoneShort,
   isDue,
   minutesLate,
   parseTimeToStoreMinutes,
@@ -36,6 +38,7 @@ export function TodayScreen({
   userId,
   storeDate,
   now,
+  displayTimezone,
   checklists,
   tasks,
   completions,
@@ -45,11 +48,13 @@ export function TodayScreen({
   onRetry,
   onRefreshPull,
   onChanged,
+  onOpenAccount,
 }: {
   company: Company;
   userId: string;
   storeDate: string;
   now: Date;
+  displayTimezone?: string;
   checklists: Checklist[];
   tasks: Task[];
   completions: TaskCompletion[];
@@ -59,7 +64,14 @@ export function TodayScreen({
   onRetry: () => void;
   onRefreshPull: () => void;
   onChanged: () => Promise<void>;
+  onOpenAccount?: () => void;
 }) {
+  const activeTz = displayTimezone || company.timezone;
+  const effectiveCompany = useMemo(
+    () => ({ ...company, timezone: activeTz }),
+    [company, activeTz]
+  );
+  const useTzCalc = activeTz !== company.timezone;
   const { colors } = useTheme();
   const [selectedChecklistId, setSelectedChecklistId] = useState<string>('all');
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -158,6 +170,15 @@ export function TodayScreen({
         <RefreshControl refreshing={refreshing} onRefresh={onRefreshPull} tintColor={colors.saffron} />
       }
     >
+      <TimezoneBanner
+        timezone={activeTz}
+        storeTimezone={company.timezone}
+        now={now}
+        label={activeTz !== company.timezone ? 'My time' : 'Store time'}
+        actionLabel={onOpenAccount ? 'Change' : undefined}
+        onAction={onOpenAccount}
+      />
+
       {company.notice ? (
         <View
           style={[
@@ -248,10 +269,17 @@ export function TodayScreen({
                 const status = statusFor({
                   scheduledTime: task.scheduled_time,
                   targetStoreDate: storeDate,
-                  company,
+                  company: effectiveCompany,
                   completion: comp,
                   now,
+                  useTimezoneForCompletion: useTzCalc,
                 });
+                const lateMins = useTzCalc
+                  ? minutesLate(comp, {
+                      timezone: activeTz,
+                      dayCutoffHours: company.day_cutoff_hours,
+                    })
+                  : minutesLate(comp);
                 const isDone = Boolean(comp);
                 const allowUndo =
                   comp && canUndoCompletion(comp, userId, 'employee', company.undo_minutes, now);
@@ -269,7 +297,7 @@ export function TodayScreen({
                         <Text style={[styles.time, { color: colors.muted }]}>
                           {formatScheduledTime(task.scheduled_time)}
                         </Text>
-                        <StatusBadge status={status} minutesLateCount={minutesLate(comp)} />
+                        <StatusBadge status={status} minutesLateCount={lateMins} />
                       </View>
                       <Text
                         style={[
@@ -304,7 +332,8 @@ export function TodayScreen({
                       {comp ? (
                         <Text style={[styles.doneBy, { color: colors.muted }]}>
                           Done by {comp.completed_by_name_snapshot} at{' '}
-                          {formatTimestampInTz(comp.completed_at, company.timezone)}
+                          {formatTimestampInTz(comp.completed_at, activeTz)}{' '}
+                          {formatTimezoneShort(activeTz, new Date(comp.completed_at))}
                         </Text>
                       ) : null}
                     </View>

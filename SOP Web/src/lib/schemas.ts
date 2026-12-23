@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SUPPORTED_TIMEZONES } from '@/src/lib/time';
+import { isValidTimezone } from '@/src/lib/time';
 
 export const signInSchema = z.object({
   fullName: z.string().trim().min(1, 'Enter your full name.'),
@@ -40,7 +40,7 @@ export const taskSchema = z.object({
 });
 
 export const companySettingsSchema = z.object({
-  timezone: z.string().refine((tz) => SUPPORTED_TIMEZONES.includes(tz), {
+  timezone: z.string().refine((tz) => isValidTimezone(tz), {
     message: 'Select a valid timezone.',
   }),
   grace_minutes: z.number().int().min(0).max(180),

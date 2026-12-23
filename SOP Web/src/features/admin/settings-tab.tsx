@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
-import { Megaphone, Sliders } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Globe, Megaphone, Sliders } from 'lucide-react';
 import { updateCompanySettings } from '@/src/api/reports';
 import { companySettingsSchema } from '@/src/lib/schemas';
-import { SUPPORTED_TIMEZONES } from '@/src/lib/time';
+import { detectDeviceTimezone, formatClockInTz } from '@/src/lib/time';
 import { Card } from '@/src/components/ui/card';
 import { Button } from '@/src/components/ui/button';
+import { TimezoneSelect } from '@/src/components/ui/timezone-bar';
 import { useToast } from '@/src/components/ui/toast';
 import type { Company } from '@/src/types/domain';
 
@@ -23,6 +24,11 @@ export function AdminSettingsTab({
   const [notice, setNotice] = useState(company.notice || '');
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingNotice, setSavingNotice] = useState(false);
+  const deviceTz = detectDeviceTimezone();
+
+  useEffect(() => {
+    setTimezone(company.timezone);
+  }, [company.timezone]);
 
   const saveAll = async (nextNotice: string | null, isNoticeAction: boolean) => {
     const parsed = companySettingsSchema.safeParse({
@@ -85,24 +91,36 @@ export function AdminSettingsTab({
 
         <form onSubmit={handleSaveSettings} className="mt-5 space-y-4">
           <div>
-            <label
-              htmlFor="setting-timezone"
-              className="block text-sm font-medium text-[var(--text-ink)]"
-            >
-              Store time zone
-            </label>
-            <select
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="setting-timezone"
+                className="block text-sm font-medium text-[var(--text-ink)]"
+              >
+                Store time zone
+              </label>
+              {timezone !== deviceTz && (
+                <button
+                  type="button"
+                  onClick={() => setTimezone(deviceTz)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#B36416] hover:underline dark:text-[#F2BC4B] cursor-pointer"
+                >
+                  <Globe className="h-3.5 w-3.5" />
+                  Use my device ({deviceTz})
+                </button>
+              )}
+            </div>
+            <TimezoneSelect
               id="setting-timezone"
               value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              className="mt-1.5 w-full min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3.5 text-sm text-[var(--text-ink)]"
-            >
-              {SUPPORTED_TIMEZONES.map((tz) => (
-                <option key={tz} value={tz}>
-                  {tz}
-                </option>
-              ))}
-            </select>
+              onChange={setTimezone}
+              className="mt-1.5 w-full"
+            />
+            <p className="mt-1.5 text-xs text-[var(--text-muted)] tabular-nums">
+              Current time in selected zone:{' '}
+              <strong className="font-semibold text-[var(--text-ink)]">
+                {formatClockInTz(new Date(), timezone)}
+              </strong>
+            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -17,12 +17,13 @@ import {
 } from '@/src/api/companies';
 import { resetUserCode } from '@/src/api/employees';
 import { createCompanySchema } from '@/src/lib/schemas';
-import { formatRelativeTime } from '@/src/lib/time';
+import { formatClockInTz, formatRelativeTime, formatTimezoneShort } from '@/src/lib/time';
 import { StatCard } from '@/src/components/ui/stat-card';
 import { Card } from '@/src/components/ui/card';
 import { Button } from '@/src/components/ui/button';
 import { EmptyState } from '@/src/components/ui/empty-state';
 import { CodeCardModal } from '@/src/components/ui/code-card-modal';
+import { TimezoneSelect } from '@/src/components/ui/timezone-bar';
 import { useToast } from '@/src/components/ui/toast';
 import type {
   CodeCardPayload,
@@ -152,6 +153,26 @@ export function SuperCompaniesTab() {
       pushToast({
         tone: 'error',
         message: err instanceof Error ? err.message : 'Could not change plan.',
+      });
+    } finally {
+      setBusyCompanyId(null);
+    }
+  };
+
+  const handleTimezoneChange = async (company: Company, nextTimezone: string) => {
+    if (nextTimezone === company.timezone) return;
+    setBusyCompanyId(company.id);
+    try {
+      await updateCompany(company.id, { timezone: nextTimezone });
+      await load();
+      pushToast({
+        tone: 'success',
+        message: `${company.name} time zone set to ${nextTimezone} (${formatTimezoneShort(nextTimezone)}).`,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not change time zone.',
       });
     } finally {
       setBusyCompanyId(null);
@@ -387,10 +408,26 @@ export function SuperCompaniesTab() {
                             {formatRelativeTime(ov?.last_checkoff ?? null)}
                           </strong>
                         </span>
+                        <span aria-hidden="true"> · </span>
+                        <span>
+                          Store time:{' '}
+                          <strong className="font-medium text-[var(--text-ink)] tabular-nums">
+                            {formatClockInTz(new Date(), company.timezone)}
+                          </strong>
+                        </span>
                       </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <TimezoneSelect
+                        compact
+                        ariaLabel={`Time zone for ${company.name}`}
+                        value={company.timezone}
+                        disabled={isBusy}
+                        onChange={(tz) => handleTimezoneChange(company, tz)}
+                        className="max-w-[230px]"
+                      />
+
                       <select
                         aria-label={`Plan for ${company.name}`}
                         value={company.plan}

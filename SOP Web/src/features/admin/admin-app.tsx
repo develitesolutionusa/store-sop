@@ -15,7 +15,10 @@ import { AdminEmployeesTab } from '@/src/features/admin/employees-tab';
 import { AdminTasksTab } from '@/src/features/admin/tasks-tab';
 import { AdminSettingsTab } from '@/src/features/admin/settings-tab';
 import { AdminAuditTab } from '@/src/features/admin/audit-tab';
+import { updateCompanySettings } from '@/src/api/reports';
 import { useBoard } from '@/src/hooks/useBoard';
+import { useToast } from '@/src/components/ui/toast';
+import { formatTimezoneShort } from '@/src/lib/time';
 import type { TabItem } from '@/src/components/ui/tabs';
 import type { UserContext } from '@/src/types/domain';
 
@@ -59,6 +62,29 @@ export function AdminApp({
 }) {
   const company = context.company!;
   const board = useBoard(company, { includeInactiveChecklists: true });
+  const { pushToast } = useToast();
+
+  const handleAccountTimezoneChange = async (nextTimezone: string) => {
+    try {
+      await updateCompanySettings(company.id, {
+        timezone: nextTimezone,
+        grace_minutes: company.grace_minutes,
+        undo_minutes: company.undo_minutes,
+        day_cutoff_hours: company.day_cutoff_hours,
+        notice: company.notice,
+      });
+      await onRefreshContext();
+      await board.reloadSilent();
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : `Could not update store time zone to ${nextTimezone} (${formatTimezoneShort(nextTimezone)}).`,
+      });
+    }
+  };
 
   return (
     <AppShell
@@ -85,6 +111,7 @@ export function AdminApp({
           error={board.error}
           onRetry={board.reload}
           onChanged={board.reloadSilent}
+          onOpenSettings={() => onTabChange('settings')}
         />
       )}
 
@@ -124,7 +151,12 @@ export function AdminApp({
       {activeTab === 'audit' && <AdminAuditTab company={company} />}
 
       {activeTab === 'account' && (
-        <AccountPanel context={context} onSignOut={onSignOut} />
+        <AccountPanel
+          context={context}
+          displayTimezone={company.timezone}
+          onDisplayTimezoneChange={handleAccountTimezoneChange}
+          onSignOut={onSignOut}
+        />
       )}
     </AppShell>
   );

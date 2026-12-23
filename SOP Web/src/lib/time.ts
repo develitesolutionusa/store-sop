@@ -13,6 +13,7 @@ export interface StoreClock {
 
 export const SUPPORTED_TIMEZONES: readonly string[] = [
   'America/New_York',
+  'America/Detroit',
   'America/Chicago',
   'America/Denver',
   'America/Phoenix',
@@ -22,16 +23,124 @@ export const SUPPORTED_TIMEZONES: readonly string[] = [
   'America/Toronto',
   'America/Vancouver',
   'Europe/London',
+  'Europe/Dublin',
   'Europe/Paris',
   'Europe/Berlin',
   'Asia/Dubai',
+  'Asia/Riyadh',
   'Asia/Karachi',
   'Asia/Kolkata',
+  'Asia/Dhaka',
+  'Asia/Kuala_Lumpur',
   'Asia/Singapore',
   'Asia/Tokyo',
   'Australia/Sydney',
+  'Australia/Melbourne',
+  'Pacific/Auckland',
   'UTC',
 ];
+
+export function isValidTimezone(timezone: string | null | undefined): boolean {
+  if (!timezone || typeof timezone !== 'string') return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function detectDeviceTimezone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return isValidTimezone(tz) ? tz : 'America/Chicago';
+  } catch {
+    return 'America/Chicago';
+  }
+}
+
+export function getAllWorldTimezones(): string[] {
+  try {
+    const intlAny = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+    if (typeof intlAny.supportedValuesOf === 'function') {
+      return intlAny.supportedValuesOf('timeZone');
+    }
+  } catch {
+    // Fallback to curated list below
+  }
+  return [];
+}
+
+export function getAvailableTimezones(
+  extra: Array<string | null | undefined> = [],
+  includeAllWorld = false
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const source = includeAllWorld
+    ? [...extra, ...SUPPORTED_TIMEZONES, ...getAllWorldTimezones()]
+    : [...extra, ...SUPPORTED_TIMEZONES];
+  for (const tz of source) {
+    if (tz && isValidTimezone(tz) && !seen.has(tz)) {
+      seen.add(tz);
+      result.push(tz);
+    }
+  }
+  return result;
+}
+
+export function formatTimezoneShort(timezone: string, instant: Date = new Date()): string {
+  const safeTz = isValidTimezone(timezone) ? timezone : 'America/Chicago';
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      timeZoneName: 'short',
+    }).formatToParts(instant);
+    return parts.find((p) => p.type === 'timeZoneName')?.value || safeTz;
+  } catch {
+    return safeTz;
+  }
+}
+
+export function formatTimezoneOffset(timezone: string, instant: Date = new Date()): string {
+  const safeTz = isValidTimezone(timezone) ? timezone : 'America/Chicago';
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      timeZoneName: 'shortOffset',
+    }).formatToParts(instant);
+    const raw = parts.find((p) => p.type === 'timeZoneName')?.value || '';
+    if (!raw || raw === 'GMT' || raw === 'UTC') return 'UTC+0';
+    return raw.replace(/^GMT/, 'UTC');
+  } catch {
+    return '';
+  }
+}
+
+export function formatTimezoneLabel(timezone: string, instant: Date = new Date()): string {
+  const safeTz = isValidTimezone(timezone) ? timezone : 'America/Chicago';
+  const short = formatTimezoneShort(safeTz, instant);
+  const offset = formatTimezoneOffset(safeTz, instant);
+  if (safeTz === 'UTC') return 'UTC (UTC+0)';
+  if (short && offset && short !== offset) {
+    return `${safeTz} · ${short} (${offset})`;
+  }
+  return offset ? `${safeTz} (${offset})` : safeTz;
+}
+
+export function formatClockInTz(
+  instant: Date,
+  timezone: string,
+  includeTz = true
+): string {
+  const safeTz = isValidTimezone(timezone) ? timezone : 'America/Chicago';
+  const time = new Intl.DateTimeFormat('en-US', {
+    timeZone: safeTz,
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(instant);
+  return includeTz ? `${time} ${formatTimezoneShort(safeTz, instant)}` : time;
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -186,25 +295,89 @@ export function isDue(
   return true;
 }
 
+export function minutesAfterScheduledInTz(
+  completion: Pick<TaskCompletion, 'completed_at' | 'store_date' | 'scheduled_time_snapshot'>,
+  timezone: string,
+  dayCutoffHours = 4
+): number {
+  const safeTz = isValidTimezone(timezone) ? timezone : 'America/Chicago';
+  const parts = getZonedParts(new Date(completion.completed_at), safeTz);
+  const [sy, sm, sd] = completion.store_date.split('-').map(Number);
+  if (!Number.isFinite(sy) || !Number.isFinite(sm) || !Number.isFinite(sd)) {
+    return 0;
+  }
+  const storeUtcMidnight = Date.UTC(sy, sm - 1, sd);
+  const localUtcMidnight = Date.UTC(parts.year, parts.month - 1, parts.day);
+  const diffDays = Math.round((localUtcMidnight - storeUtcMidnight) / 86_400_000);
+  const completedMinsFromStoreMidnight = diffDays * 1440 + parts.hour * 60 + parts.minute;
+  const scheduledMins = parseTimeToStoreMinutes(completion.scheduled_time_snapshot, dayCutoffHours);
+  return completedMinsFromStoreMidnight - scheduledMins;
+}
+
 export function minutesLate(
-  completion: Pick<TaskCompletion, 'minutes_after_scheduled'> | null | undefined
+  completion:
+    | Pick<TaskCompletion, 'minutes_after_scheduled'>
+    | (Pick<TaskCompletion, 'completed_at' | 'store_date' | 'scheduled_time_snapshot'> &
+        Partial<Pick<TaskCompletion, 'minutes_after_scheduled'>>)
+    | null
+    | undefined,
+  options?: { timezone?: string; dayCutoffHours?: number }
 ): number {
   if (!completion) return 0;
-  return Math.max(0, completion.minutes_after_scheduled);
+  if (
+    options?.timezone &&
+    'completed_at' in completion &&
+    completion.completed_at &&
+    completion.store_date &&
+    completion.scheduled_time_snapshot
+  ) {
+    return Math.max(
+      0,
+      minutesAfterScheduledInTz(completion, options.timezone, options.dayCutoffHours ?? 4)
+    );
+  }
+  return Math.max(0, completion.minutes_after_scheduled ?? 0);
 }
 
 export function statusFor(params: {
   scheduledTime: string;
   targetStoreDate: string;
   company: Pick<Company, 'timezone' | 'day_cutoff_hours' | 'grace_minutes'>;
-  completion?: Pick<TaskCompletion, 'minutes_after_scheduled' | 'undone_at'> | null;
+  completion?:
+    | (Pick<TaskCompletion, 'minutes_after_scheduled' | 'undone_at'> &
+        Partial<Pick<TaskCompletion, 'completed_at' | 'store_date' | 'scheduled_time_snapshot'>>)
+    | null;
   now?: Date;
+  useTimezoneForCompletion?: boolean;
 }): TaskStatus {
-  const { scheduledTime, targetStoreDate, company, completion, now = new Date() } = params;
+  const {
+    scheduledTime,
+    targetStoreDate,
+    company,
+    completion,
+    now = new Date(),
+    useTimezoneForCompletion = false,
+  } = params;
   const grace = Number.isFinite(company.grace_minutes) ? company.grace_minutes : 15;
+  const cutoff = Number.isFinite(company.day_cutoff_hours) ? company.day_cutoff_hours : 4;
 
   if (completion && !completion.undone_at) {
-    return completion.minutes_after_scheduled <= grace ? 'on_time' : 'late';
+    const minsAfter =
+      useTimezoneForCompletion &&
+      completion.completed_at &&
+      completion.store_date &&
+      completion.scheduled_time_snapshot
+        ? minutesAfterScheduledInTz(
+            {
+              completed_at: completion.completed_at,
+              store_date: completion.store_date,
+              scheduled_time_snapshot: completion.scheduled_time_snapshot,
+            },
+            company.timezone,
+            cutoff
+          )
+        : completion.minutes_after_scheduled;
+    return minsAfter <= grace ? 'on_time' : 'late';
   }
 
   const clock = storeNow(company, now);
@@ -215,7 +388,6 @@ export function statusFor(params: {
     return 'pending';
   }
 
-  const cutoff = Number.isFinite(company.day_cutoff_hours) ? company.day_cutoff_hours : 4;
   const scheduledMins = parseTimeToStoreMinutes(scheduledTime, cutoff);
   return clock.storeMinutes > scheduledMins + grace ? 'missed' : 'pending';
 }

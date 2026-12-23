@@ -12,6 +12,7 @@ import {
   canUndoCompletion,
   formatScheduledTime,
   formatTimestampInTz,
+  formatTimezoneShort,
   isDue,
   minutesLate,
   parseTimeToStoreMinutes,
@@ -24,6 +25,7 @@ import { StatusIconCircle, StatusPill } from '@/src/components/ui/status-badge';
 import { Button } from '@/src/components/ui/button';
 import { EmptyState } from '@/src/components/ui/empty-state';
 import { PhotoPreviewDialog } from '@/src/components/ui/photo-preview-dialog';
+import { TimezoneBanner } from '@/src/components/ui/timezone-bar';
 import { useToast } from '@/src/components/ui/toast';
 import { CompletionDialog } from '@/src/features/employee/completion-dialog';
 import type { Checklist, Company, Task, TaskCompletion } from '@/src/types/domain';
@@ -79,6 +81,7 @@ export function EmployeeTodayTab({
   userId,
   storeDate,
   now,
+  displayTimezone,
   checklists,
   tasks,
   completions,
@@ -87,11 +90,13 @@ export function EmployeeTodayTab({
   isOnline,
   onRetry,
   onChanged,
+  onOpenAccount,
 }: {
   company: Company;
   userId: string;
   storeDate: string;
   now: Date;
+  displayTimezone?: string;
   checklists: Checklist[];
   tasks: Task[];
   completions: TaskCompletion[];
@@ -100,7 +105,14 @@ export function EmployeeTodayTab({
   isOnline: boolean;
   onRetry: () => void;
   onChanged: () => Promise<void>;
+  onOpenAccount?: () => void;
 }) {
+  const activeTz = displayTimezone || company.timezone;
+  const effectiveCompany = useMemo(
+    () => ({ ...company, timezone: activeTz }),
+    [company, activeTz]
+  );
+  const useTzCalc = activeTz !== company.timezone;
   const { pushToast } = useToast();
   const [filter, setFilter] = useState<FilterMode>('all');
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -141,7 +153,7 @@ export function EmployeeTodayTab({
         const st = statusFor({
           scheduledTime: task.scheduled_time,
           targetStoreDate: storeDate,
-          company,
+          company: effectiveCompany,
           completion: null,
           now,
         });
@@ -154,7 +166,7 @@ export function EmployeeTodayTab({
     }
 
     return { todo, overdue, nextTaskTime };
-  }, [dueTasks, completionByTaskId, storeDate, company, now]);
+  }, [dueTasks, completionByTaskId, storeDate, effectiveCompany, now]);
 
   const handleQuickComplete = async (task: Task) => {
     if (!isOnline) {
@@ -230,6 +242,15 @@ export function EmployeeTodayTab({
 
   return (
     <div className="space-y-6">
+      <TimezoneBanner
+        timezone={activeTz}
+        storeTimezone={company.timezone}
+        now={now}
+        label={activeTz !== company.timezone ? 'My time' : 'Store time'}
+        actionLabel={onOpenAccount ? 'Change' : undefined}
+        onAction={onOpenAccount}
+      />
+
       {company.notice && (
         <div
           role="region"
@@ -246,7 +267,8 @@ export function EmployeeTodayTab({
             </p>
             {company.notice_at && (
               <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Posted {formatTimestampInTz(company.notice_at, company.timezone)}
+                Posted {formatTimestampInTz(company.notice_at, activeTz)}{' '}
+                {formatTimezoneShort(activeTz, new Date(company.notice_at))}
               </p>
             )}
           </div>
@@ -350,11 +372,17 @@ export function EmployeeTodayTab({
                       const status = statusFor({
                         scheduledTime: task.scheduled_time,
                         targetStoreDate: storeDate,
-                        company,
+                        company: effectiveCompany,
                         completion: comp,
                         now,
+                        useTimezoneForCompletion: useTzCalc,
                       });
-                      const lateMins = minutesLate(comp);
+                      const lateMins = useTzCalc
+                        ? minutesLate(comp, {
+                            timezone: activeTz,
+                            dayCutoffHours: company.day_cutoff_hours,
+                          })
+                        : minutesLate(comp);
                       const canUndo =
                         comp !== null &&
                         canUndoCompletion(
@@ -404,7 +432,13 @@ export function EmployeeTodayTab({
                                   <p className="text-xs text-[var(--text-muted)]">
                                     {comp.completed_by_name_snapshot} marked done at{' '}
                                     <span className="tabular-nums font-medium text-[var(--text-ink)]">
-                                      {formatTimestampInTz(comp.completed_at, company.timezone)}
+                                      {formatTimestampInTz(comp.completed_at, activeTz)}{' '}
+                                      <span className="font-normal text-[var(--text-muted)]">
+                                        {formatTimezoneShort(
+                                          activeTz,
+                                          new Date(comp.completed_at)
+                                        )}
+                                      </span>
                                     </span>
                                   </p>
                                   {comp.note && (

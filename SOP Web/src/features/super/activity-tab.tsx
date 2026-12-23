@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { fetchPlatformAuditLog } from '@/src/api/companies';
-import { formatDateTimeInTz } from '@/src/lib/time';
+import {
+  detectDeviceTimezone,
+  formatDateTimeInTz,
+  formatTimezoneShort,
+  isValidTimezone,
+} from '@/src/lib/time';
 import { Card } from '@/src/components/ui/card';
 import { Button } from '@/src/components/ui/button';
 import { EmptyState } from '@/src/components/ui/empty-state';
+import { TimezoneSelect } from '@/src/components/ui/timezone-bar';
 import type { AuditLog } from '@/src/types/domain';
+
+const SUPER_TZ_KEY = 'store-sop-super-tz';
 
 function formatPlatformEvent(entry: AuditLog): string {
   const details = entry.details || {};
@@ -38,11 +46,40 @@ function formatPlatformEvent(entry: AuditLog): string {
   return companyName ? `${entry.action} — ${companyName}` : `${entry.action} (${entry.entity})`;
 }
 
-export function SuperActivityTab() {
+export function SuperActivityTab({
+  displayTimezone: controlledTz,
+  onDisplayTimezoneChange,
+}: {
+  displayTimezone?: string;
+  onDisplayTimezoneChange?: (nextTimezone: string) => void;
+} = {}) {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago';
+  const [localTz, setLocalTz] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem(SUPER_TZ_KEY);
+      if (saved && isValidTimezone(saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return detectDeviceTimezone();
+  });
+
+  const displayTz = controlledTz ?? localTz;
+
+  const handleDisplayTzChange = (nextTz: string) => {
+    if (onDisplayTimezoneChange) {
+      onDisplayTimezoneChange(nextTz);
+      return;
+    }
+    setLocalTz(nextTz);
+    try {
+      window.localStorage.setItem(SUPER_TZ_KEY, nextTz);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -88,13 +125,22 @@ export function SuperActivityTab() {
 
   return (
     <Card padding="none" className="overflow-hidden">
-      <div className="flex items-center justify-between border-b border-[var(--border-line)] px-5 py-4">
-        <h2 className="font-display text-lg font-semibold text-[var(--text-ink)]">
-          Platform activity
-        </h2>
-        <span className="text-xs text-[var(--text-muted)] tabular-nums">
-          Latest {logs.length} events
-        </span>
+      <div className="flex flex-col gap-3 border-b border-[var(--border-line)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="font-display text-lg font-semibold text-[var(--text-ink)]">
+            Platform activity
+          </h2>
+          <span className="text-xs text-[var(--text-muted)] tabular-nums">
+            Latest {logs.length} events · Times in {formatTimezoneShort(displayTz)}
+          </span>
+        </div>
+        <TimezoneSelect
+          compact
+          ariaLabel="Display time zone for platform activity"
+          value={displayTz}
+          onChange={handleDisplayTzChange}
+          className="sm:max-w-[240px]"
+        />
       </div>
 
       <ul className="divide-y divide-[var(--border-line)]">
@@ -105,7 +151,8 @@ export function SuperActivityTab() {
           >
             <p className="text-sm text-[var(--text-ink)]">{formatPlatformEvent(entry)}</p>
             <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
-              {formatDateTimeInTz(entry.created_at, localTz)}
+              {formatDateTimeInTz(entry.created_at, displayTz)}{' '}
+              <span className="opacity-75">{formatTimezoneShort(displayTz, new Date(entry.created_at))}</span>
             </span>
           </li>
         ))}

@@ -6,6 +6,7 @@ import { fetchCompletionsRange } from '@/src/api/reports';
 import {
   formatScheduledTime,
   formatTimestampInTz,
+  formatTimezoneShort,
   isDue,
   minutesLate,
   parseTimeToStoreMinutes,
@@ -19,6 +20,7 @@ import { StatusIconCircle, StatusPill } from '@/src/components/ui/status-badge';
 import { Button } from '@/src/components/ui/button';
 import { EmptyState } from '@/src/components/ui/empty-state';
 import { PhotoPreviewDialog } from '@/src/components/ui/photo-preview-dialog';
+import { TimezoneBanner } from '@/src/components/ui/timezone-bar';
 import { useToast } from '@/src/components/ui/toast';
 import type { Checklist, Company, Profile, Task, TaskCompletion } from '@/src/types/domain';
 
@@ -33,6 +35,7 @@ export function AdminDashboardTab({
   error,
   onRetry,
   onChanged,
+  onOpenSettings,
 }: {
   company: Company;
   storeDate: string;
@@ -44,6 +47,7 @@ export function AdminDashboardTab({
   error: string | null;
   onRetry: () => void;
   onChanged: () => Promise<void>;
+  onOpenSettings?: () => void;
 }) {
   const { pushToast } = useToast();
   const [employees, setEmployees] = useState<Profile[]>([]);
@@ -196,6 +200,13 @@ export function AdminDashboardTab({
 
   return (
     <div className="space-y-6">
+      <TimezoneBanner
+        timezone={company.timezone}
+        now={now}
+        actionLabel={onOpenSettings ? 'Change' : undefined}
+        onAction={onOpenSettings}
+      />
+
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
           label="Done today"
@@ -325,7 +336,13 @@ export function AdminDashboardTab({
                               <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                                 {comp.completed_by_name_snapshot} at{' '}
                                 <span className="tabular-nums">
-                                  {formatTimestampInTz(comp.completed_at, company.timezone)}
+                                  {formatTimestampInTz(comp.completed_at, company.timezone)}{' '}
+                                  <span className="opacity-75">
+                                    {formatTimezoneShort(
+                                      company.timezone,
+                                      new Date(comp.completed_at)
+                                    )}
+                                  </span>
                                 </span>
                                 {comp.note ? ` · "${comp.note}"` : ''}
                               </p>

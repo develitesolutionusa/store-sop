@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LogoMark } from './src/components/ui/LogoMark';
 import { SessionProvider, useSession } from './src/hooks/useSession';
 import { ThemeProvider, useTheme } from './src/hooks/useTheme';
+import { useAutoOtaUpdates } from './src/hooks/useOtaUpdates';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { AdminTabs } from './src/screens/admin/AdminTabs';
 import { EmployeeTabs } from './src/screens/employee/EmployeeTabs';
@@ -66,6 +67,8 @@ function RootNavigator() {
 }
 
 export default function App() {
+  useAutoOtaUpdates();
+
   return (
     <SafeAreaProvider>
       <ThemeProvider>

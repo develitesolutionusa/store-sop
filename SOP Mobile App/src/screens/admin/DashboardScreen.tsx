@@ -17,10 +17,12 @@ import { PhotoPreviewModal } from '../../components/ui/PhotoPreviewModal';
 import { ProgressBar } from '../../components/ui/ProgressBar';
 import { StatCard } from '../../components/ui/StatCard';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { TimezoneBanner } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
 import {
   formatScheduledTime,
   formatTimestampInTz,
+  formatTimezoneShort,
   isDue,
   minutesLate,
   parseTimeToStoreMinutes,
@@ -41,6 +43,7 @@ export function DashboardScreen({
   onRetry,
   onRefreshPull,
   onChanged,
+  onOpenSettings,
 }: {
   company: Company;
   storeDate: string;
@@ -54,6 +57,7 @@ export function DashboardScreen({
   onRetry: () => void;
   onRefreshPull: () => void;
   onChanged: () => Promise<void>;
+  onOpenSettings?: () => void;
 }) {
   const { colors } = useTheme();
   const [busyUndoId, setBusyUndoId] = useState<string | null>(null);
@@ -145,6 +149,12 @@ export function DashboardScreen({
         <RefreshControl refreshing={refreshing} onRefresh={onRefreshPull} tintColor={colors.saffron} />
       }
     >
+      <TimezoneBanner
+        timezone={company.timezone}
+        now={now}
+        actionLabel={onOpenSettings ? 'Change' : undefined}
+        onAction={onOpenSettings}
+      />
       <View style={styles.gridRow}>
         <StatCard label="On time" value={counts.onTime} tone="success" style={{ flex: 1 }} />
         <StatCard label="Late" value={counts.late} tone={counts.late > 0 ? 'late' : 'default'} style={{ flex: 1 }} />
@@ -201,7 +211,7 @@ export function DashboardScreen({
                     <Text style={[styles.title, { color: colors.ink }]}>{t.title}</Text>
                     <Text style={[styles.sub, { color: colors.muted }]}>
                       {comp
-                        ? `${comp.completed_by_name_snapshot} at ${formatTimestampInTz(comp.completed_at, company.timezone)}`
+                        ? `${comp.completed_by_name_snapshot} at ${formatTimestampInTz(comp.completed_at, company.timezone)} ${formatTimezoneShort(company.timezone, new Date(comp.completed_at))}`
                         : 'Not marked done'}
                     </Text>
                   </View>

@@ -1,7 +1,8 @@
-import { Megaphone, Sliders } from 'lucide-react-native';
-import React, { useState } from 'react';
+import { Globe, Megaphone, Sliders } from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,8 +13,10 @@ import { updateCompanySettings } from '../../api/reports';
 import { AccountView } from '../../components/AccountView';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
+import { TimezonePickerModal } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
 import { companySettingsSchema } from '../../lib/schemas';
+import { formatClockInTz } from '../../lib/time';
 import { RADIUS } from '../../theme/tokens';
 import type { Company, UserContext } from '../../types/domain';
 
@@ -29,15 +32,21 @@ export function AdminMoreScreen({
   onSignOut: () => void;
 }) {
   const { colors } = useTheme();
+  const [timezone, setTimezone] = useState(company.timezone);
+  const [tzPickerOpen, setTzPickerOpen] = useState(false);
   const [grace, setGrace] = useState(String(company.grace_minutes));
   const [undo, setUndo] = useState(String(company.undo_minutes));
   const [cutoff, setCutoff] = useState(String(company.day_cutoff_hours));
   const [notice, setNotice] = useState(company.notice || '');
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    setTimezone(company.timezone);
+  }, [company.timezone]);
+
   const handleSave = async (nextNotice: string | null) => {
     const parsed = companySettingsSchema.safeParse({
-      timezone: company.timezone,
+      timezone,
       grace_minutes: Number(grace),
       undo_minutes: Number(undo),
       day_cutoff_hours: Number(cutoff),
@@ -69,7 +78,25 @@ export function AdminMoreScreen({
           <Sliders size={18} color={colors.saffron} />
           <Text style={[styles.heading, { color: colors.ink }]}>Store timing rules</Text>
         </View>
-        <Text style={[styles.sub, { color: colors.muted }]}>Time zone: {company.timezone}</Text>
+        <Text style={[styles.label, { color: colors.muted, marginTop: 12 }]}>Store time zone</Text>
+        <Pressable
+          onPress={() => setTzPickerOpen(true)}
+          style={[
+            styles.tzBtn,
+            { backgroundColor: colors.paper, borderColor: colors.border },
+          ]}
+        >
+          <Globe size={16} color={colors.saffron} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.tzValue, { color: colors.ink }]} numberOfLines={1}>
+              {timezone}
+            </Text>
+            <Text style={[styles.tzPreview, { color: colors.muted }]}>
+              Current time: {formatClockInTz(new Date(), timezone)}
+            </Text>
+          </View>
+          <Text style={[styles.tzChange, { color: colors.lateText }]}>Change</Text>
+        </Pressable>
 
         <View style={styles.row3}>
           <View style={{ flex: 1 }}>
@@ -146,6 +173,14 @@ export function AdminMoreScreen({
       </AppCard>
 
       <AccountView context={context} onSignOut={onSignOut} />
+
+      <TimezonePickerModal
+        visible={tzPickerOpen}
+        title="Store time zone"
+        selected={timezone}
+        onSelect={setTimezone}
+        onClose={() => setTzPickerOpen(false)}
+      />
     </ScrollView>
   );
 }
@@ -155,6 +190,19 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heading: { fontSize: 16, fontWeight: '700' },
   sub: { fontSize: 12, marginTop: 4 },
+  tzBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 50,
+  },
+  tzValue: { fontSize: 14, fontWeight: '600' },
+  tzPreview: { fontSize: 11, marginTop: 1, fontVariant: ['tabular-nums'] },
+  tzChange: { fontSize: 12, fontWeight: '700' },
   row3: { flexDirection: 'row', gap: 8, marginTop: 10 },
   label: { fontSize: 11, fontWeight: '600', marginBottom: 4 },
   input: {

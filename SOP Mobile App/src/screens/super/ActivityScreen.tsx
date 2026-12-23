@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Activity } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -11,17 +12,52 @@ import {
 import { fetchPlatformAuditLog } from '../../api/companies';
 import { AppCard } from '../../components/ui/AppCard';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { TimezoneBanner, TimezonePickerModal } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
-import { formatDateTimeInTz } from '../../lib/time';
+import {
+  detectDeviceTimezone,
+  formatDateTimeInTz,
+  formatTimezoneShort,
+  isValidTimezone,
+} from '../../lib/time';
 import type { AuditLog } from '../../types/domain';
 
-export function ActivityScreen() {
+const SUPER_TZ_KEY = 'store-sop-super-tz';
+
+export function ActivityScreen({
+  displayTimezone: controlledTz,
+  onDisplayTimezoneChange,
+}: {
+  displayTimezone?: string;
+  onDisplayTimezoneChange?: (nextTimezone: string) => void;
+} = {}) {
   const { colors } = useTheme();
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago';
+  const [localTz, setLocalTz] = useState<string>(() => detectDeviceTimezone());
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const displayTz = controlledTz ?? localTz;
+
+  useEffect(() => {
+    if (controlledTz) return;
+    AsyncStorage.getItem(SUPER_TZ_KEY)
+      .then((saved) => {
+        if (saved && isValidTimezone(saved)) setLocalTz(saved);
+      })
+      .catch(() => {});
+  }, [controlledTz]);
+
+  const handleSelectTz = (nextTz: string) => {
+    if (onDisplayTimezoneChange) {
+      onDisplayTimezoneChange(nextTz);
+      return;
+    }
+    setLocalTz(nextTz);
+    AsyncStorage.setItem(SUPER_TZ_KEY, nextTz).catch(() => {});
+  };
 
   const load = useCallback(async (isPull = false) => {
     if (isPull) setRefreshing(true);
@@ -72,33 +108,53 @@ export function ActivityScreen() {
           description="Company creation, plan updates, pauses, and admin code resets appear here."
         />
       ) : (
-        <AppCard padded={false}>
-          <View style={[styles.header, { borderBottomColor: colors.border }]}>
-            <Text style={[styles.heading, { color: colors.ink }]}>Platform activity</Text>
-            <Text style={[styles.count, { color: colors.muted }]}>{logs.length} events</Text>
-          </View>
-          {logs.map((entry, idx) => (
-            <View
-              key={entry.id}
-              style={[styles.row, idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
-            >
-              <Text style={[styles.action, { color: colors.ink }]}>
-                {entry.action} ({entry.entity})
-              </Text>
-              <Text style={[styles.time, { color: colors.muted }]}>
-                {formatDateTimeInTz(entry.created_at, localTz)}
+        <>
+          <TimezoneBanner
+            timezone={displayTz}
+            now={new Date()}
+            label="Display time"
+            actionLabel="Change"
+            onAction={() => setPickerOpen(true)}
+          />
+          <AppCard padded={false}>
+            <View style={[styles.header, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.heading, { color: colors.ink }]}>Platform activity</Text>
+              <Text style={[styles.count, { color: colors.muted }]}>
+                {logs.length} events · {formatTimezoneShort(displayTz)}
               </Text>
             </View>
-          ))}
-        </AppCard>
+            {logs.map((entry, idx) => (
+              <View
+                key={entry.id}
+                style={[styles.row, idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
+              >
+                <Text style={[styles.action, { color: colors.ink }]}>
+                  {entry.action} ({entry.entity})
+                </Text>
+                <Text style={[styles.time, { color: colors.muted }]}>
+                  {formatDateTimeInTz(entry.created_at, displayTz)}{' '}
+                  {formatTimezoneShort(displayTz, new Date(entry.created_at))}
+                </Text>
+              </View>
+            ))}
+          </AppCard>
+        </>
       )}
+
+      <TimezonePickerModal
+        visible={pickerOpen}
+        title="Display time zone"
+        selected={displayTz}
+        onSelect={handleSelectTz}
+        onClose={() => setPickerOpen(false)}
+      />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  container: { padding: 16, paddingBottom: 32 },
+  container: { padding: 16, gap: 12, paddingBottom: 32 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

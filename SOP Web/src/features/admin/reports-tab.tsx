@@ -11,6 +11,7 @@ import {
 import {
   formatScheduledTime,
   formatTimestampInTz,
+  formatTimezoneShort,
   isDue,
   minutesLate,
   parseTimeToStoreMinutes,
@@ -22,6 +23,7 @@ import { Button } from '@/src/components/ui/button';
 import { StatusIconCircle, StatusPill } from '@/src/components/ui/status-badge';
 import { EmptyState } from '@/src/components/ui/empty-state';
 import { PhotoPreviewDialog } from '@/src/components/ui/photo-preview-dialog';
+import { TimezoneBanner } from '@/src/components/ui/timezone-bar';
 import { useToast } from '@/src/components/ui/toast';
 import type { Checklist, Company, Task, TaskCompletion, TaskStatus } from '@/src/types/domain';
 
@@ -313,6 +315,8 @@ export function AdminReportsTab({
 
   return (
     <div className="space-y-6">
+      <TimezoneBanner timezone={company.timezone} now={now} />
+
       <Card padding="lg">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
@@ -471,7 +475,13 @@ export function AdminReportsTab({
                                 {formatTimestampInTz(
                                   row.completion.completed_at,
                                   company.timezone
-                                )}
+                                )}{' '}
+                                <span className="opacity-75">
+                                  {formatTimezoneShort(
+                                    company.timezone,
+                                    new Date(row.completion.completed_at)
+                                  )}
+                                </span>
                               </span>
                               {row.completion.note ? ` · "${row.completion.note}"` : ''}
                             </p>

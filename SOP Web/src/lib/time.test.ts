@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   canUndoCompletion,
+  formatClockInTz,
+  formatTimezoneLabel,
+  formatTimezoneOffset,
+  formatTimezoneShort,
+  getAvailableTimezones,
   isDue,
+  isValidTimezone,
+  minutesAfterScheduledInTz,
   minutesLate,
   statusFor,
   storeDate,
@@ -167,3 +174,64 @@ describe('isDue & canUndoCompletion', () => {
     expect(canUndoCompletion(completion, 'admin-1', 'admin', 2, new Date('2026-12-17T20:00:00Z'))).toBe(true);
   });
 });
+
+describe('timezone helpers', () => {
+  it('validates IANA timezones accurately', () => {
+    expect(isValidTimezone('America/Chicago')).toBe(true);
+    expect(isValidTimezone('Asia/Karachi')).toBe(true);
+    expect(isValidTimezone('UTC')).toBe(true);
+    expect(isValidTimezone('Invalid/Not_A_Zone')).toBe(false);
+    expect(isValidTimezone('')).toBe(false);
+  });
+
+  it('formats short timezone, offset, label, and live clock', () => {
+    const winter = new Date('2026-12-17T21:30:00Z');
+    expect(formatTimezoneShort('America/Chicago', winter)).toBe('CST');
+    expect(formatTimezoneOffset('America/Chicago', winter)).toBe('UTC-6');
+    expect(formatTimezoneLabel('America/Chicago', winter)).toContain('America/Chicago');
+    expect(formatTimezoneLabel('UTC', winter)).toBe('UTC (UTC+0)');
+    expect(formatClockInTz(winter, 'America/Chicago')).toBe('3:30 PM CST');
+  });
+
+  it('deduplicates and includes valid custom extra timezones', () => {
+    const list = getAvailableTimezones(['Europe/Madrid', 'America/Chicago', 'Bad/Zone']);
+    expect(list[0]).toBe('Europe/Madrid');
+    expect(list.filter((tz) => tz === 'America/Chicago')).toHaveLength(1);
+    expect(list).not.toContain('Bad/Zone');
+  });
+
+  it('recalculates late minutes and status according to the selected timezone', () => {
+    // Task scheduled 10:30 AM on 2026-12-22; completed at 2026-12-22T23:28:00Z
+    // CST (UTC-6): 5:28 PM => +418 min | PST (UTC-8): 3:28 PM => +298 min | EST (UTC-5): 6:28 PM => +478 min
+    const comp = {
+      completed_at: '2026-12-22T23:28:00Z',
+      store_date: '2026-12-22',
+      scheduled_time_snapshot: '10:30:00',
+      minutes_after_scheduled: 418,
+      undone_at: null,
+    };
+    expect(minutesAfterScheduledInTz(comp, 'America/Chicago', 4)).toBe(418);
+    expect(minutesAfterScheduledInTz(comp, 'America/Los_Angeles', 4)).toBe(298);
+    expect(minutesAfterScheduledInTz(comp, 'America/New_York', 4)).toBe(478);
+
+    // Early completion in PST (10:25 AM PST = 18:25Z) shows on_time even though late in CST
+    const earlyPst = {
+      ...comp,
+      completed_at: '2026-12-22T18:25:00Z',
+      minutes_after_scheduled: 115,
+    };
+    expect(
+      statusFor({
+        scheduledTime: '10:30:00',
+        targetStoreDate: '2026-12-22',
+        company: { timezone: 'America/Los_Angeles', day_cutoff_hours: 4, grace_minutes: 15 },
+        completion: earlyPst,
+        useTimezoneForCompletion: true,
+      })
+    ).toBe('on_time');
+    expect(
+      minutesLate(earlyPst, { timezone: 'America/Los_Angeles', dayCutoffHours: 4 })
+    ).toBe(0);
+  });
+});
+

@@ -68,7 +68,7 @@ export async function createCompany(params: {
 
 export async function updateCompany(
   companyId: string,
-  patch: Partial<Pick<Company, 'name' | 'plan' | 'status'>>
+  patch: Partial<Pick<Company, 'name' | 'plan' | 'status' | 'timezone'>>
 ): Promise<Company> {
   const { data, error } = await supabase
     .from('companies')

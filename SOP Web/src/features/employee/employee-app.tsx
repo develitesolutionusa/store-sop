@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { CheckSquare, History, User } from 'lucide-react';
 import { AppShell } from '@/src/components/layout/app-shell';
 import { AccountPanel } from '@/src/components/account/account-panel';
 import { EmployeeTodayTab } from '@/src/features/employee/today-tab';
 import { MyWorkTab } from '@/src/features/employee/my-work-tab';
 import { useBoard } from '@/src/hooks/useBoard';
+import { isValidTimezone } from '@/src/lib/time';
 import type { TabItem } from '@/src/components/ui/tabs';
 import type { UserContext } from '@/src/types/domain';
 
@@ -34,6 +36,27 @@ export function EmployeeApp({
 }) {
   const company = context.company!;
   const board = useBoard(company);
+  const storageKey = `store-sop-emp-tz-${context.user_id}`;
+
+  const [displayTimezone, setDisplayTimezone] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      if (saved && isValidTimezone(saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return company.timezone;
+  });
+
+  const handleDisplayTimezoneChange = (nextTimezone: string) => {
+    if (!isValidTimezone(nextTimezone)) return;
+    setDisplayTimezone(nextTimezone);
+    try {
+      window.localStorage.setItem(storageKey, nextTimezone);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   return (
     <AppShell
@@ -46,6 +69,7 @@ export function EmployeeApp({
       onToggleTheme={onToggleTheme}
       isOnline={isOnline}
       realtimeStatus={board.realtimeStatus}
+      displayTimezone={displayTimezone}
       onSignOut={onSignOut}
     >
       {activeTab === 'today' && (
@@ -54,6 +78,7 @@ export function EmployeeApp({
           userId={context.user_id}
           storeDate={board.storeDate}
           now={board.now}
+          displayTimezone={displayTimezone}
           checklists={board.checklists}
           tasks={board.tasks}
           completions={board.completions}
@@ -62,13 +87,25 @@ export function EmployeeApp({
           isOnline={isOnline}
           onRetry={board.reload}
           onChanged={board.reloadSilent}
+          onOpenAccount={() => onTabChange('account')}
         />
       )}
 
-      {activeTab === 'work' && <MyWorkTab userId={context.user_id} company={company} />}
+      {activeTab === 'work' && (
+        <MyWorkTab
+          userId={context.user_id}
+          company={company}
+          displayTimezone={displayTimezone}
+        />
+      )}
 
       {activeTab === 'account' && (
-        <AccountPanel context={context} onSignOut={onSignOut} />
+        <AccountPanel
+          context={context}
+          displayTimezone={displayTimezone}
+          onDisplayTimezoneChange={handleDisplayTimezoneChange}
+          onSignOut={onSignOut}
+        />
       )}
     </AppShell>
   );

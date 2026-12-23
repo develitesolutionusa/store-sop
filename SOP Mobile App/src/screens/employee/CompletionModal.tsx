@@ -14,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { uploadCompletionPhotoFromUri } from '../../api/photos';
 import { AppButton } from '../../components/ui/AppButton';
 import { useTheme } from '../../hooks/useTheme';
@@ -42,6 +43,7 @@ export function CompletionModal({
   onSubmit: (payload: { note: string | null; photoPath: string | null }) => Promise<void>;
 }) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const [note, setNote] = useState('');
   const [asset, setAsset] = useState<PickedAsset | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -126,7 +128,16 @@ export function CompletionModal({
         style={styles.backdrop}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              paddingBottom: Math.max(insets.bottom, 16) + 12,
+            },
+          ]}
+        >
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.ink }]}>{task.title}</Text>
             <Pressable accessibilityLabel="Close" onPress={onClose} style={styles.closeBtn}>

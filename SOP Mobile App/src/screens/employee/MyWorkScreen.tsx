@@ -15,10 +15,24 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { PhotoPreviewModal } from '../../components/ui/PhotoPreviewModal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useTheme } from '../../hooks/useTheme';
-import { formatTimestampInTz, minutesLate } from '../../lib/time';
+import {
+  formatTimestampInTz,
+  formatTimezoneShort,
+  minutesAfterScheduledInTz,
+  minutesLate,
+} from '../../lib/time';
 import type { Company, TaskCompletion } from '../../types/domain';
 
-export function MyWorkScreen({ userId, company }: { userId: string; company: Company }) {
+export function MyWorkScreen({
+  userId,
+  company,
+  displayTimezone,
+}: {
+  userId: string;
+  company: Company;
+  displayTimezone?: string;
+}) {
+  const activeTz = displayTimezone || company.timezone;
   const { colors } = useTheme();
   const [rows, setRows] = useState<TaskCompletion[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,10 +97,22 @@ export function MyWorkScreen({ userId, company }: { userId: string; company: Com
             <Text style={[styles.heading, { color: colors.ink }]}>
               Last {rows.length} check-offs
             </Text>
+            <Text style={[styles.meta, { color: colors.muted }]}>
+              Times in {formatTimezoneShort(activeTz)} ({activeTz})
+            </Text>
           </View>
           {rows.map((item, idx) => {
-            const status =
-              item.minutes_after_scheduled > company.grace_minutes ? 'late' : 'on_time';
+            const useTzCalc = activeTz !== company.timezone;
+            const minsAfter = useTzCalc
+              ? minutesAfterScheduledInTz(item, activeTz, company.day_cutoff_hours)
+              : item.minutes_after_scheduled;
+            const status = minsAfter > company.grace_minutes ? 'late' : 'on_time';
+            const lateMins = useTzCalc
+              ? minutesLate(item, {
+                  timezone: activeTz,
+                  dayCutoffHours: company.day_cutoff_hours,
+                })
+              : minutesLate(item);
             return (
               <View
                 key={item.id}
@@ -97,14 +123,15 @@ export function MyWorkScreen({ userId, company }: { userId: string; company: Com
                     {item.task_title_snapshot}
                   </Text>
                   <Text style={[styles.meta, { color: colors.muted }]}>
-                    {item.store_date} · {formatTimestampInTz(item.completed_at, company.timezone)}
+                    {item.store_date} · {formatTimestampInTz(item.completed_at, activeTz)}{' '}
+                    {formatTimezoneShort(activeTz, new Date(item.completed_at))}
                   </Text>
                   {item.note ? (
                     <Text style={[styles.note, { color: colors.ink }]}>Note: {item.note}</Text>
                   ) : null}
                 </View>
                 <View style={styles.right}>
-                  <StatusBadge status={status} minutesLateCount={minutesLate(item)} />
+                  <StatusBadge status={status} minutesLateCount={lateMins} />
                   {item.photo_path ? (
                     <AppButton
                       label="Photo"
