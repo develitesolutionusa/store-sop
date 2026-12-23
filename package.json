@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite \"SOP Web\" --config \"SOP Web/vite.config.ts\" --port=3000 --host=0.0.0.0",
-    "build": "vite build \"SOP Web\" --config \"SOP Web/vite.config.ts\" && rm -rf dist && cp -r \"SOP Web/dist\" dist",
+    "build": "vite build \"SOP Web\" --config \"SOP Web/vite.config.ts\" && node --input-type=module -e \"import fs from 'node:fs'; fs.rmSync('dist',{recursive:true,force:true}); fs.cpSync('SOP Web/dist','dist',{recursive:true});\"",
     "preview": "vite preview \"SOP Web\" --config \"SOP Web/vite.config.ts\"",
-    "clean": "rm -rf dist \"SOP Web/dist\" \"SOP Web/dev-dist\" server.js",
+    "clean": "node --input-type=module -e \"import fs from 'node:fs'; for (const p of ['dist','SOP Web/dist','SOP Web/dev-dist','server.js']) fs.rmSync(p,{recursive:true,force:true});\"",
     "lint": "tsc --noEmit -p \"SOP Web/tsconfig.json\"",
     "test": "vitest run --root \"SOP Web\""
   },

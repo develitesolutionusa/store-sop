@@ -4,12 +4,13 @@
     "slug": "store-sop-mobile",
     "version": "1.0.0",
     "runtimeVersion": {
-      "policy": "fingerprint"
+      "policy": "appVersion"
     },
     "updates": {
       "enabled": true,
       "checkOnLaunch": "ALWAYS",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/2516639f-2f1f-4f9b-84e7-17f470acccaa"
     },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -49,7 +50,10 @@
     ],
     "extra": {
       "supabaseUrl": "https://eiapipqeiihoqcwwtwcc.supabase.co",
-      "supabasePublishableKey": "sb_publishable_imlGr2-SgrjmgFALohzHYw_zNPxoNnB"
+      "supabasePublishableKey": "sb_publishable_imlGr2-SgrjmgFALohzHYw_zNPxoNnB",
+      "eas": {
+        "projectId": "2516639f-2f1f-4f9b-84e7-17f470acccaa"
+      }
     }
   }
 }

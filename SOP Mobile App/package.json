@@ -9,10 +9,10 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "tsc --noEmit",
-    "update:preview": "eas update --channel preview",
-    "update:production": "eas update --channel production",
-    "build:apk": "eas build -p android --profile preview",
-    "build:play": "eas build -p android --profile production"
+    "update:preview": "npx eas-cli update --channel preview",
+    "update:production": "npx eas-cli update --channel production",
+    "build:apk": "npx eas-cli build -p android --profile preview",
+    "build:play": "npx eas-cli build -p android --profile production"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^3.2.1",
