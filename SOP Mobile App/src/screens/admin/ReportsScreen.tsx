@@ -1,6 +1,16 @@
-import { Calendar, Camera, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import {
+  Calendar,
+  Camera,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileSpreadsheet,
+  FileText,
+} from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -8,15 +18,23 @@ import {
   Text,
   View,
 } from 'react-native';
-import { AppLoader } from '../../components/ui/AppLoader';
 import { fetchBoardData } from '../../api/board';
+import { fetchCompletionsRange } from '../../api/reports';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
+import { AppLoader } from '../../components/ui/AppLoader';
+import { CalendarModal } from '../../components/ui/CalendarModal';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PhotoPreviewModal } from '../../components/ui/PhotoPreviewModal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { TimezoneBanner } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
+import {
+  shareCsvReport,
+  shareExcelReport,
+  sharePdfReport,
+  type ReportExportRow,
+} from '../../lib/export';
 import {
   formatScheduledTime,
   formatTimestampInTz,
@@ -29,6 +47,107 @@ import {
 } from '../../lib/time';
 import { RADIUS } from '../../theme/tokens';
 import type { Checklist, Company, Task, TaskCompletion } from '../../types/domain';
+
+type CalendarTarget = 'daily' | 'from' | 'to' | null;
+
+function diffDaysInclusive(fromDate: string, toDate: string): number {
+  const [y1, m1, d1] = fromDate.split('-').map(Number);
+  const [y2, m2, d2] = toDate.split('-').map(Number);
+  const t1 = Date.UTC(y1, m1 - 1, d1);
+  const t2 = Date.UTC(y2, m2 - 1, d2);
+  return Math.floor((t2 - t1) / 86_400_000) + 1;
+}
+
+function buildRowsForDate(params: {
+  date: string;
+  company: Company;
+  checklists: Checklist[];
+  tasks: Task[];
+  completions: TaskCompletion[];
+  now: Date;
+}): ReportExportRow[] {
+  const { date, company, checklists, tasks, completions, now } = params;
+  const checklistMap = new Map<string, Checklist>();
+  for (const c of checklists) checklistMap.set(c.id, c);
+
+  const taskMap = new Map<string, Task>();
+  for (const t of tasks) taskMap.set(t.id, t);
+
+  const compByTask = new Map<string, TaskCompletion>();
+  for (const c of completions) {
+    if (c.store_date === date && !c.undone_at) {
+      compByTask.set(c.task_id, c);
+    }
+  }
+
+  const rows: Array<{ scheduledTime: string; exportRow: ReportExportRow }> = [];
+  const seenTaskIds = new Set<string>();
+
+  for (const comp of compByTask.values()) {
+    seenTaskIds.add(comp.task_id);
+    const task = taskMap.get(comp.task_id);
+    const checklist = task ? checklistMap.get(task.checklist_id) : undefined;
+    const status = statusFor({
+      scheduledTime: comp.scheduled_time_snapshot,
+      targetStoreDate: date,
+      company,
+      completion: comp,
+      now,
+    });
+    rows.push({
+      scheduledTime: comp.scheduled_time_snapshot,
+      exportRow: {
+        date,
+        checklist: checklist?.name || 'Checklist',
+        task: comp.task_title_snapshot,
+        scheduled: formatScheduledTime(comp.scheduled_time_snapshot),
+        status,
+        doneBy: comp.completed_by_name_snapshot || '',
+        doneAt: formatTimestampInTz(comp.completed_at, company.timezone),
+        minutesAfter: comp.minutes_after_scheduled,
+        note: comp.note || '',
+        hasPhoto: Boolean(comp.photo_path),
+      },
+    });
+  }
+
+  for (const task of tasks) {
+    if (seenTaskIds.has(task.id)) continue;
+    const checklist = checklistMap.get(task.checklist_id);
+    if (!checklist || !checklist.is_active) continue;
+    if (!isDue(task, date, company)) continue;
+
+    const status = statusFor({
+      scheduledTime: task.scheduled_time,
+      targetStoreDate: date,
+      company,
+      completion: null,
+      now,
+    });
+    rows.push({
+      scheduledTime: task.scheduled_time,
+      exportRow: {
+        date,
+        checklist: checklist.name,
+        task: task.title,
+        scheduled: formatScheduledTime(task.scheduled_time),
+        status,
+        doneBy: '',
+        doneAt: '',
+        minutesAfter: '',
+        note: '',
+        hasPhoto: false,
+      },
+    });
+  }
+
+  rows.sort(
+    (a, b) =>
+      parseTimeToStoreMinutes(a.scheduledTime, company.day_cutoff_hours) -
+      parseTimeToStoreMinutes(b.scheduledTime, company.day_cutoff_hours)
+  );
+  return rows.map((r) => r.exportRow);
+}
 
 export function ReportsScreen({
   company,
@@ -48,6 +167,12 @@ export function ReportsScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ path: string; title: string } | null>(null);
+
+  // Calendar & export range state
+  const [calendarTarget, setCalendarTarget] = useState<CalendarTarget>(null);
+  const [fromDate, setFromDate] = useState(() => shiftIsoDate(todayStoreDate, -6));
+  const [toDate, setToDate] = useState(todayStoreDate);
+  const [exporting, setExporting] = useState<'csv' | 'excel' | 'pdf' | null>(null);
 
   const load = useCallback(
     async (isPull = false) => {
@@ -73,6 +198,80 @@ export function ReportsScreen({
   useEffect(() => {
     load(false);
   }, [load]);
+
+  const buildRangeExportRows = async (): Promise<ReportExportRow[] | null> => {
+    if (fromDate > toDate) {
+      Alert.alert('Invalid dates', 'From date must be on or before To date.');
+      return null;
+    }
+    if (toDate > todayStoreDate) {
+      Alert.alert('Invalid dates', 'Future dates cannot be included in exports.');
+      return null;
+    }
+    const totalDays = diffDaysInclusive(fromDate, toDate);
+    if (totalDays > 62) {
+      Alert.alert('Range too long', 'Export range cannot exceed 62 days.');
+      return null;
+    }
+
+    const [board, rangeCompletions] = await Promise.all([
+      fetchBoardData(company.id, todayStoreDate, true),
+      fetchCompletionsRange(company.id, fromDate, toDate),
+    ]);
+
+    const allRows: ReportExportRow[] = [];
+    for (let i = 0; i < totalDays; i++) {
+      const dateStr = shiftIsoDate(fromDate, i);
+      const dayComps = rangeCompletions.filter((c) => c.store_date === dateStr);
+      const dayRows = buildRowsForDate({
+        date: dateStr,
+        company,
+        checklists: board.checklists,
+        tasks: board.tasks,
+        completions: dayComps,
+        now,
+      });
+      allRows.push(...dayRows);
+    }
+    return allRows;
+  };
+
+  const handleExport = async (format: 'csv' | 'excel' | 'pdf') => {
+    setExporting(format);
+    try {
+      const exportRows = await buildRangeExportRows();
+      if (!exportRows) return;
+      if (exportRows.length === 0) {
+        Alert.alert('No data', 'No tasks were scheduled in the selected date range.');
+        return;
+      }
+
+      if (format === 'csv') {
+        await shareCsvReport({ fromDate, toDate, rows: exportRows });
+      } else if (format === 'excel') {
+        await shareExcelReport({ fromDate, toDate, rows: exportRows });
+      } else {
+        await sharePdfReport({
+          companyName: company.name,
+          fromDate,
+          toDate,
+          rows: exportRows,
+        });
+      }
+    } catch (err) {
+      Alert.alert(
+        'Export failed',
+        err instanceof Error ? err.message : 'Could not export report.'
+      );
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const applyPreset = (days: number) => {
+    setToDate(todayStoreDate);
+    setFromDate(days <= 1 ? todayStoreDate : shiftIsoDate(todayStoreDate, -(days - 1)));
+  };
 
   const activeChecklistIds = new Set(checklists.filter((c) => c.is_active).map((c) => c.id));
   const compByTask = new Map<string, TaskCompletion>();
@@ -110,6 +309,20 @@ export function ReportsScreen({
 
   const canGoNext = selectedDate < todayStoreDate;
 
+  const calendarSelected =
+    calendarTarget === 'from'
+      ? fromDate
+      : calendarTarget === 'to'
+        ? toDate
+        : selectedDate;
+
+  const calendarTitle =
+    calendarTarget === 'from'
+      ? 'Select From date'
+      : calendarTarget === 'to'
+        ? 'Select To date'
+        : 'Pick store date';
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.paper }}
@@ -126,10 +339,15 @@ export function ReportsScreen({
         >
           <ChevronLeft size={20} color={colors.ink} />
         </Pressable>
-        <View style={styles.dateCenter}>
+        <Pressable
+          accessibilityLabel="Open calendar"
+          onPress={() => setCalendarTarget('daily')}
+          style={[styles.dateCenter, { backgroundColor: colors.secondary }]}
+        >
           <Calendar size={16} color={colors.saffron} />
           <Text style={[styles.dateText, { color: colors.ink }]}>{selectedDate}</Text>
-        </View>
+          <ChevronDown size={15} color={colors.muted} />
+        </Pressable>
         <Pressable
           accessibilityLabel="Next day"
           disabled={!canGoNext}
@@ -145,6 +363,117 @@ export function ReportsScreen({
 
       <TimezoneBanner timezone={company.timezone} now={now} />
 
+      <AppCard style={styles.exportCard}>
+        <View style={styles.exportHeader}>
+          <View style={styles.exportTitleRow}>
+            <Download size={16} color={colors.saffron} />
+            <Text style={[styles.heading, { color: colors.ink }]}>Export report</Text>
+          </View>
+          <Text style={[styles.exportSub, { color: colors.muted }]}>Max 62 days</Text>
+        </View>
+
+        <View style={styles.presetRow}>
+          {[
+            { label: 'Today', days: 1 },
+            { label: '7 days', days: 7 },
+            { label: '30 days', days: 30 },
+          ].map((preset) => {
+            const expectedFrom =
+              preset.days <= 1
+                ? todayStoreDate
+                : shiftIsoDate(todayStoreDate, -(preset.days - 1));
+            const active = toDate === todayStoreDate && fromDate === expectedFrom;
+            return (
+              <Pressable
+                key={preset.label}
+                onPress={() => applyPreset(preset.days)}
+                style={[
+                  styles.presetBtn,
+                  {
+                    backgroundColor: active ? colors.saffron : colors.secondary,
+                    borderColor: active ? colors.saffron : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.presetText,
+                    { color: active ? colors.saffronText : colors.ink },
+                  ]}
+                >
+                  {preset.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.rangeRow}>
+          <Pressable
+            accessibilityLabel="Choose From date"
+            onPress={() => setCalendarTarget('from')}
+            style={[
+              styles.rangeBtn,
+              { backgroundColor: colors.paper, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.rangeLabel, { color: colors.muted }]}>From</Text>
+            <View style={styles.rangeValueRow}>
+              <Calendar size={14} color={colors.saffron} />
+              <Text style={[styles.rangeValue, { color: colors.ink }]}>{fromDate}</Text>
+            </View>
+          </Pressable>
+
+          <Pressable
+            accessibilityLabel="Choose To date"
+            onPress={() => setCalendarTarget('to')}
+            style={[
+              styles.rangeBtn,
+              { backgroundColor: colors.paper, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.rangeLabel, { color: colors.muted }]}>To</Text>
+            <View style={styles.rangeValueRow}>
+              <Calendar size={14} color={colors.saffron} />
+              <Text style={[styles.rangeValue, { color: colors.ink }]}>{toDate}</Text>
+            </View>
+          </Pressable>
+        </View>
+
+        <View style={styles.exportBtnsRow}>
+          <AppButton
+            label="CSV"
+            variant="ghost"
+            size="sm"
+            loading={exporting === 'csv'}
+            disabled={exporting !== null}
+            onPress={() => handleExport('csv')}
+            icon={<FileSpreadsheet size={14} color={colors.ink} />}
+            style={{ flex: 1 }}
+          />
+          <AppButton
+            label="Excel"
+            variant="ghost"
+            size="sm"
+            loading={exporting === 'excel'}
+            disabled={exporting !== null}
+            onPress={() => handleExport('excel')}
+            icon={<FileSpreadsheet size={14} color={colors.ink} />}
+            style={{ flex: 1 }}
+          />
+          <AppButton
+            label="PDF"
+            variant="primary"
+            size="sm"
+            loading={exporting === 'pdf'}
+            disabled={exporting !== null}
+            onPress={() => handleExport('pdf')}
+            icon={<FileText size={14} color={colors.saffronText} />}
+            style={{ flex: 1 }}
+          />
+        </View>
+      </AppCard>
+
       {loading ? (
         <AppLoader label="Loading report..." style={{ marginTop: 40 }} />
       ) : error ? (
@@ -159,7 +488,7 @@ export function ReportsScreen({
         <EmptyState
           icon={<Calendar size={22} color={colors.muted} />}
           title="No tasks on this date"
-          description="Use the arrows above to browse another store date."
+          description="Tap the calendar above to choose another store date."
         />
       ) : (
         <AppCard padded={false}>
@@ -212,6 +541,27 @@ export function ReportsScreen({
         </AppCard>
       )}
 
+      <CalendarModal
+        visible={calendarTarget !== null}
+        title={calendarTitle}
+        selectedDate={calendarSelected}
+        todayDate={todayStoreDate}
+        maxDate={calendarTarget === 'from' ? toDate : todayStoreDate}
+        minDate={calendarTarget === 'to' ? fromDate : undefined}
+        onClose={() => setCalendarTarget(null)}
+        onSelect={(iso) => {
+          if (calendarTarget === 'daily') {
+            setSelectedDate(iso);
+          } else if (calendarTarget === 'from') {
+            setFromDate(iso);
+            if (iso > toDate) setToDate(iso);
+          } else if (calendarTarget === 'to') {
+            setToDate(iso);
+            if (iso < fromDate) setFromDate(iso);
+          }
+        }}
+      />
+
       <PhotoPreviewModal
         photoPath={preview?.path ?? null}
         title={preview?.title}
@@ -228,6 +578,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 10,
+    gap: 8,
   },
   navBtn: {
     width: 44,
@@ -236,8 +587,81 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dateCenter: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dateText: { fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  dateCenter: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: RADIUS.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+  },
+  dateText: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  exportCard: {
+    gap: 10,
+  },
+  exportHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  exportTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  exportSub: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  presetRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  presetBtn: {
+    flex: 1,
+    minHeight: 34,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presetText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  rangeRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  rangeBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  rangeLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  rangeValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rangeValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  exportBtnsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

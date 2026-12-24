@@ -22,8 +22,11 @@
     "base64-arraybuffer": "^1.0.2",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",
+    "expo-file-system": "~58.0.18",
     "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
+    "expo-print": "~58.0.0",
+    "expo-sharing": "~58.0.0",
     "expo-status-bar": "~58.0.6",
     "expo-updates": "~58.0.25",
     "lucide-react-native": "^1.94.0",
@@ -34,10 +37,12 @@
     "react-native-screens": "^4.31.0",
     "react-native-svg": "^15.16.2",
     "react-native-url-polyfill": "^4.0.0",
+    "xlsx": "^0.18.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "babel-preset-expo": "~58.0.0",
     "typescript": "~5.9.3"
   }
 }

@@ -15,12 +15,17 @@ export interface ReportExportRow {
 
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
 
-export function escapeCsvCell(value: unknown): string {
-  let str = value === null || value === undefined ? '' : String(value);
+export function sanitizeSpreadsheetText(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
   if (FORMULA_PREFIX_RE.test(str)) {
-    str = `'${str}`;
+    return `'${str}`;
   }
-  const escaped = str.replace(/"/g, '""');
+  return str;
+}
+
+export function escapeCsvCell(value: unknown): string {
+  const safe = sanitizeSpreadsheetText(value);
+  const escaped = safe.replace(/"/g, '""');
   return `"${escaped}"`;
 }
 
@@ -82,6 +87,60 @@ export function downloadCsv(filename: string, csvContent: string): void {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+export function buildExcelAoa(rows: ReportExportRow[]): Array<Array<string | number>> {
+  const headers = [
+    'Date',
+    'Checklist',
+    'Task',
+    'Scheduled',
+    'Status',
+    'Done by',
+    'Done at',
+    'Minutes after scheduled time',
+    'Note',
+    'Photo',
+  ];
+  return [
+    headers,
+    ...rows.map((r) => [
+      sanitizeSpreadsheetText(r.date),
+      sanitizeSpreadsheetText(r.checklist),
+      sanitizeSpreadsheetText(r.task),
+      sanitizeSpreadsheetText(r.scheduled),
+      sanitizeSpreadsheetText(statusLabel(r.status, r.minutesAfter)),
+      sanitizeSpreadsheetText(r.doneBy),
+      sanitizeSpreadsheetText(r.doneAt),
+      typeof r.minutesAfter === 'number' ? r.minutesAfter : '',
+      sanitizeSpreadsheetText(r.note),
+      r.hasPhoto ? 'Yes' : '',
+    ]),
+  ];
+}
+
+export async function exportExcelReport(params: {
+  fromDate: string;
+  toDate: string;
+  rows: ReportExportRow[];
+}): Promise<void> {
+  const XLSX = await import('xlsx');
+  const ws = XLSX.utils.aoa_to_sheet(buildExcelAoa(params.rows));
+  ws['!cols'] = [
+    { wch: 12 },
+    { wch: 16 },
+    { wch: 30 },
+    { wch: 11 },
+    { wch: 15 },
+    { wch: 18 },
+    { wch: 11 },
+    { wch: 10 },
+    { wch: 28 },
+    { wch: 8 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Report');
+  XLSX.writeFile(wb, `store-sop-${params.fromDate}-to-${params.toDate}.xlsx`);
 }
 
 export function sanitizePdfText(value: string): string {

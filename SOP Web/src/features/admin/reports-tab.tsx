@@ -6,6 +6,7 @@ import { fetchCompletionsRange } from '@/src/api/reports';
 import {
   buildCsvReport,
   downloadCsv,
+  exportExcelReport,
   exportPdfReport,
   type ReportExportRow,
 } from '@/src/lib/export';
@@ -152,7 +153,7 @@ export function AdminReportsTab({
   // Export range state (default last 7 days)
   const [fromDate, setFromDate] = useState(() => shiftIsoDate(todayStoreDate, -6));
   const [toDate, setToDate] = useState(todayStoreDate);
-  const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null);
+  const [exporting, setExporting] = useState<'csv' | 'excel' | 'pdf' | null>(null);
 
   const loadDay = useCallback(async () => {
     if (!selectedDate) return;
@@ -292,6 +293,23 @@ export function AdminReportsTab({
     }
   };
 
+  const handleExportExcel = async () => {
+    setExporting('excel');
+    try {
+      const rows = await buildRangeExportRows();
+      if (!rows) return;
+      await exportExcelReport({ fromDate, toDate, rows });
+      pushToast({ tone: 'success', message: `Exported ${rows.length} rows to Excel.` });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Excel export failed.',
+      });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   const handleExportPdf = async () => {
     setExporting('pdf');
     try {
@@ -325,7 +343,7 @@ export function AdminReportsTab({
               Export range
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              Up to 62 days (past &amp; today only). CSV keeps all languages; PDF replaces non-Latin scripts with &ldquo;?&rdquo;.
+              Up to 62 days (past &amp; today only). CSV &amp; Excel keep all languages; PDF replaces non-Latin scripts with &ldquo;?&rdquo;.
             </p>
           </div>
 
@@ -373,6 +391,17 @@ export function AdminReportsTab({
             >
               <FileSpreadsheet className="h-4 w-4" />
               CSV
+            </Button>
+
+            <Button
+              variant="secondary"
+              onClick={handleExportExcel}
+              loading={exporting === 'excel'}
+              disabled={exporting !== null}
+              className="w-full sm:w-auto"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              Excel
             </Button>
 
             <Button
