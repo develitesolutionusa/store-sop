@@ -1,8 +1,16 @@
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
 import * as XLSX from 'xlsx';
 import type { TaskStatus } from '../types/domain';
+
+export type ExportMode = 'download' | 'share';
+
+export type ExportResult =
+  | { status: 'saved'; fileName: string; uri: string }
+  | { status: 'shared'; fileName: string }
+  | { status: 'cancelled' };
 
 export interface ReportExportRow {
   date: string;
@@ -196,14 +204,66 @@ async function ensureShareAvailable(): Promise<void> {
   }
 }
 
+function isPickerCancelledError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return msg.includes('cancel') || msg.includes('abort') || msg.includes('dismiss');
+}
+
+function stripExtension(filename: string): string {
+  const dot = filename.lastIndexOf('.');
+  return dot > 0 ? filename.slice(0, dot) : filename;
+}
+
+async function saveToPickedDirectoryAndroid(params: {
+  filename: string;
+  mimeType: string;
+  content: string | Uint8Array;
+}): Promise<ExportResult> {
+  let directory: Directory | null = null;
+  try {
+    directory = await Directory.pickDirectoryAsync();
+  } catch (err) {
+    if (isPickerCancelledError(err)) {
+      return { status: 'cancelled' };
+    }
+    throw err;
+  }
+
+  if (!directory) {
+    return { status: 'cancelled' };
+  }
+
+  // Android SAF appends the extension from mimeType automatically, so pass base name to avoid .ext.ext
+  const baseName = stripExtension(params.filename);
+  const createdFile = directory.createFile(baseName, params.mimeType);
+  await createdFile.write(params.content);
+
+  return {
+    status: 'saved',
+    fileName: createdFile.name || params.filename,
+    uri: createdFile.uri,
+  };
+}
+
 export async function shareCsvReport(params: {
   fromDate: string;
   toDate: string;
   rows: ReportExportRow[];
-}): Promise<void> {
-  await ensureShareAvailable();
+  mode?: ExportMode;
+}): Promise<ExportResult> {
+  const mode = params.mode ?? 'download';
   const filename = `store-sop-${params.fromDate}-to-${params.toDate}.csv`;
   const csv = buildCsvReport(params.rows);
+
+  if (mode === 'download' && Platform.OS === 'android') {
+    return saveToPickedDirectoryAndroid({
+      filename,
+      mimeType: 'text/csv',
+      content: csv,
+    });
+  }
+
+  await ensureShareAvailable();
   const file = new File(Paths.cache, filename);
   file.create({ overwrite: true });
   await file.write(csv);
@@ -213,14 +273,16 @@ export async function shareCsvReport(params: {
     dialogTitle: 'Export CSV Report',
     UTI: 'public.comma-separated-values-text',
   });
+  return { status: 'shared', fileName: filename };
 }
 
 export async function shareExcelReport(params: {
   fromDate: string;
   toDate: string;
   rows: ReportExportRow[];
-}): Promise<void> {
-  await ensureShareAvailable();
+  mode?: ExportMode;
+}): Promise<ExportResult> {
+  const mode = params.mode ?? 'download';
   const filename = `store-sop-${params.fromDate}-to-${params.toDate}.xlsx`;
 
   const aoa = [
@@ -248,6 +310,15 @@ export async function shareExcelReport(params: {
   const arrayOut = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer | number[];
   const bytes = new Uint8Array(arrayOut);
 
+  if (mode === 'download' && Platform.OS === 'android') {
+    return saveToPickedDirectoryAndroid({
+      filename,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      content: bytes,
+    });
+  }
+
+  await ensureShareAvailable();
   const file = new File(Paths.cache, filename);
   file.create({ overwrite: true });
   await file.write(bytes);
@@ -257,6 +328,7 @@ export async function shareExcelReport(params: {
     dialogTitle: 'Export Excel Report',
     UTI: 'org.openxmlformats.spreadsheetml.sheet',
   });
+  return { status: 'shared', fileName: filename };
 }
 
 export async function sharePdfReport(params: {
@@ -264,14 +336,28 @@ export async function sharePdfReport(params: {
   fromDate: string;
   toDate: string;
   rows: ReportExportRow[];
-}): Promise<void> {
-  await ensureShareAvailable();
+  mode?: ExportMode;
+}): Promise<ExportResult> {
+  const mode = params.mode ?? 'download';
+  const filename = `store-sop-${params.fromDate}-to-${params.toDate}.pdf`;
   const html = buildHtmlReport(params);
   const { uri } = await Print.printToFileAsync({ html });
 
+  if (mode === 'download' && Platform.OS === 'android') {
+    const tempFile = new File(uri);
+    const pdfBytes = await tempFile.bytes();
+    return saveToPickedDirectoryAndroid({
+      filename,
+      mimeType: 'application/pdf',
+      content: pdfBytes,
+    });
+  }
+
+  await ensureShareAvailable();
   await Sharing.shareAsync(uri, {
     mimeType: 'application/pdf',
     dialogTitle: 'Export PDF Report',
     UTI: 'com.adobe.pdf',
   });
+  return { status: 'shared', fileName: filename };
 }

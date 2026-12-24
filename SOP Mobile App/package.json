@@ -9,8 +9,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "tsc --noEmit",
-    "update:preview": "npx eas-cli update --channel preview",
-    "update:production": "npx eas-cli update --channel production",
+    "update:preview": "npx eas-cli update --channel preview --environment preview --platform android",
+    "update:production": "npx eas-cli update --channel production --environment production",
     "build:apk": "npx eas-cli build -p android --profile preview",
     "build:play": "npx eas-cli build -p android --profile production"
   },

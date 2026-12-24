@@ -33,6 +33,8 @@ import {
   shareCsvReport,
   shareExcelReport,
   sharePdfReport,
+  type ExportMode,
+  type ExportResult,
   type ReportExportRow,
 } from '../../lib/export';
 import {
@@ -172,6 +174,7 @@ export function ReportsScreen({
   const [calendarTarget, setCalendarTarget] = useState<CalendarTarget>(null);
   const [fromDate, setFromDate] = useState(() => shiftIsoDate(todayStoreDate, -6));
   const [toDate, setToDate] = useState(todayStoreDate);
+  const [exportMode, setExportMode] = useState<ExportMode>('download');
   const [exporting, setExporting] = useState<'csv' | 'excel' | 'pdf' | null>(null);
   const prevTodayRef = useRef(todayStoreDate);
 
@@ -256,20 +259,27 @@ export function ReportsScreen({
         return;
       }
 
+      const label = format === 'csv' ? 'CSV' : format === 'excel' ? 'Excel' : 'PDF';
+      let result: ExportResult;
+
       if (format === 'csv') {
-        await shareCsvReport({ fromDate, toDate, rows: exportRows });
-        showToast.success('CSV ready', `Prepared ${exportRows.length} rows.`);
+        result = await shareCsvReport({ fromDate, toDate, rows: exportRows, mode: exportMode });
       } else if (format === 'excel') {
-        await shareExcelReport({ fromDate, toDate, rows: exportRows });
-        showToast.success('Excel ready', `Prepared ${exportRows.length} rows.`);
+        result = await shareExcelReport({ fromDate, toDate, rows: exportRows, mode: exportMode });
       } else {
-        await sharePdfReport({
+        result = await sharePdfReport({
           companyName: company.name,
           fromDate,
           toDate,
           rows: exportRows,
+          mode: exportMode,
         });
-        showToast.success('PDF ready', `Prepared ${exportRows.length} rows.`);
+      }
+
+      if (result.status === 'saved') {
+        showToast.success(`${label} downloaded`, `Saved ${result.fileName}`);
+      } else if (result.status === 'shared') {
+        showToast.success(`${label} ready`, `Prepared ${exportRows.length} rows.`);
       }
     } catch (err) {
       showToast.error(
@@ -378,11 +388,40 @@ export function ReportsScreen({
 
       <AppCard style={styles.exportCard}>
         <View style={styles.exportHeader}>
-          <View style={styles.exportTitleRow}>
-            <Download size={16} color={colors.saffron} />
-            <Text style={[styles.heading, { color: colors.ink }]}>Export report</Text>
+          <View>
+            <View style={styles.exportTitleRow}>
+              <Download size={16} color={colors.saffron} />
+              <Text style={[styles.heading, { color: colors.ink }]}>Export report</Text>
+            </View>
+            <Text style={[styles.exportSub, { color: colors.muted }]}>Max 62 days</Text>
           </View>
-          <Text style={[styles.exportSub, { color: colors.muted }]}>Max 62 days</Text>
+          <View style={[styles.modeToggle, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
+            {([
+              { key: 'download', label: 'Save' },
+              { key: 'share', label: 'Share' },
+            ] as const).map((opt) => {
+              const active = exportMode === opt.key;
+              return (
+                <Pressable
+                  key={opt.key}
+                  onPress={() => setExportMode(opt.key)}
+                  style={[
+                    styles.modeBtn,
+                    active && { backgroundColor: colors.saffron },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.modeText,
+                      { color: active ? colors.saffronText : colors.ink },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
 
         <View style={styles.presetRow}>
@@ -627,6 +666,22 @@ const styles = StyleSheet.create({
   exportSub: {
     fontSize: 11,
     fontWeight: '600',
+    marginTop: 2,
+  },
+  modeToggle: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    padding: 2,
+  },
+  modeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.sm,
+  },
+  modeText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   presetRow: {
     flexDirection: 'row',
