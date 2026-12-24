@@ -11,6 +11,7 @@ export function useBoard(
   options?: { includeInactiveChecklists?: boolean; overrideDate?: string }
 ) {
   const includeInactive = options?.includeInactiveChecklists ?? false;
+  const companyId = company?.id ?? null;
   const [now, setNow] = useState<Date>(() => new Date());
 
   const activeStoreDate = company
@@ -29,11 +30,15 @@ export function useBoard(
 
   const reload = useCallback(
     async (mode: 'full' | 'silent' | 'pull' = 'full') => {
-      if (!company || !activeStoreDate) return;
+      if (!companyId || !activeStoreDate) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
       if (mode === 'full') setLoading(true);
       if (mode === 'pull') setRefreshing(true);
       try {
-        const result = await fetchBoardData(company.id, activeStoreDate, includeInactive);
+        const result = await fetchBoardData(companyId, activeStoreDate, includeInactive);
         setData(result);
         setError(null);
       } catch (err) {
@@ -43,7 +48,7 @@ export function useBoard(
         if (mode === 'pull') setRefreshing(false);
       }
     },
-    [company, activeStoreDate, includeInactive]
+    [companyId, activeStoreDate, includeInactive]
   );
 
   useEffect(() => {
@@ -58,18 +63,18 @@ export function useBoard(
   }, []);
 
   useEffect(() => {
-    if (!company) return;
+    if (!companyId) return;
 
     setRealtimeStatus('connecting');
     const channel = supabase
-      .channel(`mobile-board-completions-${company.id}`)
+      .channel(`mobile-board-completions-${companyId}`)
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
           table: 'task_completions',
-          filter: `company_id=eq.${company.id}`,
+          filter: `company_id=eq.${companyId}`,
         },
         () => {
           reload('silent');
@@ -95,7 +100,7 @@ export function useBoard(
       clearInterval(pollId);
       supabase.removeChannel(channel);
     };
-  }, [company, reload]);
+  }, [companyId, reload]);
 
   return {
     ...data,

@@ -25,6 +25,7 @@ import { RADIUS } from '../theme/tokens';
 import type { UserContext } from '../types/domain';
 import { AppButton } from './ui/AppButton';
 import { AppCard } from './ui/AppCard';
+import { showToast } from './ui/AppToast';
 import { StatCard } from './ui/StatCard';
 import { TimezonePickerModal } from './ui/TimezoneBar';
 
@@ -33,11 +34,13 @@ export function AccountView({
   displayTimezone,
   onDisplayTimezoneChange,
   onSignOut,
+  embedded = false,
 }: {
   context: UserContext;
   displayTimezone?: string;
   onDisplayTimezoneChange?: (nextTimezone: string) => void;
   onSignOut: () => void;
+  embedded?: boolean;
 }) {
   const { colors, isDark, toggleTheme } = useTheme();
   const [newCode, setNewCode] = useState('');
@@ -55,10 +58,13 @@ export function AccountView({
     null
   );
 
+  const companyId = context.company?.id ?? null;
+  const companyGraceMinutes = context.company?.grace_minutes ?? 0;
+
   useEffect(() => {
-    if (context.role !== 'employee' || !context.company) return;
+    if (context.role !== 'employee' || !companyId) return;
     let active = true;
-    fetchEmployeeSummaryStats(context.user_id, context.company.grace_minutes)
+    fetchEmployeeSummaryStats(context.user_id, companyGraceMinutes)
       .then((res) => {
         if (active) setStats(res);
       })
@@ -66,7 +72,7 @@ export function AccountView({
     return () => {
       active = false;
     };
-  }, [context]);
+  }, [context.role, context.user_id, companyId, companyGraceMinutes]);
 
   const roleLabel =
     context.role === 'super_admin'
@@ -91,7 +97,7 @@ export function AccountView({
       }
       setNewCode('');
       setConfirmCode('');
-      Alert.alert('Code updated', 'Your sign-in code has been changed.');
+      showToast.success('Code updated', 'Your sign-in code has been changed.');
     } finally {
       setSaving(false);
     }
@@ -112,20 +118,17 @@ export function AccountView({
           },
         ]);
       } else if (res.status === 'error') {
-        Alert.alert('Update check failed', res.message);
+        showToast.error('Update check failed', res.message);
       } else {
-        Alert.alert(res.status === 'disabled' ? 'Updates unavailable' : 'Up to date', res.message);
+        showToast.info(res.status === 'disabled' ? 'Updates unavailable' : 'Up to date', res.message);
       }
     } finally {
       setCheckingUpdate(false);
     }
   };
 
-  return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.paper }}
-      contentContainerStyle={styles.container}
-    >
+  const content = (
+    <>
       {context.role === 'employee' && stats ? (
         <View style={styles.statsRow}>
           <StatCard label="Completed" value={stats.total} hint="All-time" style={{ flex: 1 }} />
@@ -223,12 +226,17 @@ export function AccountView({
 
           {activeTz !== storeTz ? (
             <AppButton
-              label="Reset to store time zone"
+              label={context.company ? 'Reset to store time zone' : 'Reset to default time zone'}
               variant="ghost"
               size="sm"
               onPress={() => {
                 onDisplayTimezoneChange(storeTz);
-                Alert.alert('Time zone reset', `Showing store time zone (${storeTz}).`);
+                showToast.info(
+                  'Time zone reset',
+                  context.company
+                    ? `Showing store time zone (${storeTz}).`
+                    : `Showing default time zone (${storeTz}).`
+                );
               }}
               style={{ marginTop: 10 }}
             />
@@ -313,13 +321,26 @@ export function AccountView({
           onClose={() => setTzPickerOpen(false)}
           onSelect={(nextTz) => {
             onDisplayTimezoneChange(nextTz);
-            Alert.alert(
+            showToast.success(
               'Time zone updated',
               `Showing times in ${nextTz} (${formatTimezoneShort(nextTz)}).`
             );
           }}
         />
       ) : null}
+    </>
+  );
+
+  if (embedded) {
+    return <View style={styles.embeddedContainer}>{content}</View>;
+  }
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.paper }}
+      contentContainerStyle={styles.container}
+    >
+      {content}
     </ScrollView>
   );
 }
@@ -329,6 +350,9 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 16,
     paddingBottom: 32,
+  },
+  embeddedContainer: {
+    gap: 14,
   },
   statsRow: {
     flexDirection: 'row',

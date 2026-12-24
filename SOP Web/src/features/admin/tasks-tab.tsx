@@ -1,19 +1,38 @@
-import React, { useEffect, useState } from 'react';
-import { Archive, Eye, EyeOff, ListChecks, Plus, RotateCcw, Save } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Archive,
+  Camera,
+  Eye,
+  EyeOff,
+  FileText,
+  ListChecks,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { AppLoader } from '@/src/components/ui/loader';
 import {
   archiveTask,
   createChecklist,
   createTask,
+  deleteTask,
   restoreTask,
   updateChecklist,
   updateTask,
 } from '@/src/api/tasks';
 import { checklistSchema, taskSchema } from '@/src/lib/schemas';
 import {
+  applyMonthlySchedule,
   formatDaysSummary,
+  formatOrdinalDay,
   formatScheduledTime,
   getSchedulePreset,
+  parseMonthlySchedule,
   parseTimeToStoreMinutes,
   presetToDays,
 } from '@/src/lib/time';
@@ -23,216 +42,456 @@ import { EmptyState } from '@/src/components/ui/empty-state';
 import { useToast } from '@/src/components/ui/toast';
 import type { Checklist, Company, Task } from '@/src/types/domain';
 
-function TaskEditRow({
+type StatusFilter = 'active' | 'archived' | 'all';
+
+const DAY_OPTIONS: Array<{ day: number; label: string }> = [
+  { day: 0, label: 'Sun' },
+  { day: 1, label: 'Mon' },
+  { day: 2, label: 'Tue' },
+  { day: 3, label: 'Wed' },
+  { day: 4, label: 'Thu' },
+  { day: 5, label: 'Fri' },
+  { day: 6, label: 'Sat' },
+];
+
+const MONTH_DAYS: number[] = Array.from({ length: 31 }, (_, i) => i + 1);
+
+function TaskEditModal({
   task,
-  storeDate,
-  onChanged,
+  checklists,
+  saving,
+  onSave,
+  onClose,
 }: {
-  task: Task;
-  storeDate: string;
-  onChanged: () => Promise<void>;
+  task: Task | null;
+  checklists: Checklist[];
+  saving: boolean;
+  onSave: (
+    taskId: string,
+    patch: {
+      checklist_id: string;
+      title: string;
+      instructions: string | null;
+      scheduled_time: string;
+      days_of_week: number[];
+      requires_photo: boolean;
+      requires_note: boolean;
+    }
+  ) => Promise<void>;
+  onClose: () => void;
 }) {
-  const { pushToast } = useToast();
-  const [time, setTime] = useState(task.scheduled_time.slice(0, 5));
-  const [title, setTitle] = useState(task.title);
-  const [instructions, setInstructions] = useState(task.instructions || '');
-  const [days, setDays] = useState<number[]>(task.days_of_week);
-  const [requiresPhoto, setRequiresPhoto] = useState(task.requires_photo);
-  const [requiresNote, setRequiresNote] = useState(task.requires_note);
-  const [saving, setSaving] = useState(false);
-  const [archiving, setArchiving] = useState(false);
+  const [checklistId, setChecklistId] = useState('');
+  const [title, setTitle] = useState('');
+  const [time, setTime] = useState('09:00');
+  const [instructions, setInstructions] = useState('');
+  const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+  const [isMonthly, setIsMonthly] = useState(false);
+  const [monthlyDay, setMonthlyDay] = useState(1);
+  const [requiresPhoto, setRequiresPhoto] = useState(false);
+  const [requiresNote, setRequiresNote] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    setTime(task.scheduled_time.slice(0, 5));
+    if (!task) return;
+    const parsedSchedule = parseMonthlySchedule(task.instructions);
+    setFormError(null);
+    setChecklistId(task.checklist_id);
     setTitle(task.title);
-    setInstructions(task.instructions || '');
-    setDays(task.days_of_week);
+    setTime(task.scheduled_time.slice(0, 5));
+    setInstructions(parsedSchedule.cleanInstructions);
+    setIsMonthly(parsedSchedule.monthlyDay !== null);
+    setMonthlyDay(parsedSchedule.monthlyDay ?? 1);
+    setDays([...task.days_of_week].sort((a, b) => a - b));
     setRequiresPhoto(task.requires_photo);
     setRequiresNote(task.requires_note);
-  }, [task]);
+    // Only reset draft when switching which task is being edited
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id]);
 
-  const preset = getSchedulePreset(days);
+  useEffect(() => {
+    if (!task) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [task, saving, onClose]);
 
-  const dirty =
-    time !== task.scheduled_time.slice(0, 5) ||
-    title.trim() !== task.title ||
-    (instructions.trim() || null) !== (task.instructions || null) ||
-    days.join(',') !== task.days_of_week.join(',') ||
-    requiresPhoto !== task.requires_photo ||
-    requiresNote !== task.requires_note;
+  if (!task || typeof document === 'undefined') return null;
 
-  const handleSave = async () => {
+  const preset = isMonthly ? 'monthly' : getSchedulePreset(days);
+  const timePreview = /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+    ? formatScheduledTime(time)
+    : null;
+
+  const toggleDay = (day: number) => {
+    setIsMonthly(false);
+    setDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b)
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const effectiveDays = isMonthly ? [0, 1, 2, 3, 4, 5, 6] : days;
     const parsed = taskSchema.safeParse({
       title,
       instructions: instructions.trim() || undefined,
       scheduled_time: time,
-      days_of_week: days,
+      days_of_week: effectiveDays,
       requires_note: requiresNote,
       requires_photo: requiresPhoto,
     });
     if (!parsed.success) {
-      pushToast({
-        tone: 'error',
-        message: parsed.error.issues[0]?.message || 'Check task fields.',
-      });
+      setFormError(parsed.error.issues[0]?.message || 'Check task details.');
       return;
     }
 
-    setSaving(true);
     try {
-      await updateTask(task.id, {
+      await onSave(task.id, {
+        checklist_id: checklistId,
         title: parsed.data.title,
-        instructions: parsed.data.instructions || null,
+        instructions: applyMonthlySchedule(
+          parsed.data.instructions,
+          isMonthly ? monthlyDay : null
+        ),
         scheduled_time: `${parsed.data.scheduled_time.slice(0, 5)}:00`,
-        days_of_week: parsed.data.days_of_week,
-        requires_note: parsed.data.requires_note,
+        days_of_week: effectiveDays,
         requires_photo: parsed.data.requires_photo,
+        requires_note: parsed.data.requires_note,
       });
-      await onChanged();
-      pushToast({ tone: 'success', message: `Saved "${parsed.data.title}".` });
     } catch (err) {
-      pushToast({
-        tone: 'error',
-        message: err instanceof Error ? err.message : 'Could not save task.',
-      });
-    } finally {
-      setSaving(false);
+      setFormError(err instanceof Error ? err.message : 'Could not update task.');
     }
   };
 
-  const handleArchive = async () => {
-    setArchiving(true);
-    try {
-      await archiveTask(task.id, storeDate);
-      await onChanged();
-      pushToast({ tone: 'info', message: `Archived "${task.title}".` });
-    } catch (err) {
-      pushToast({
-        tone: 'error',
-        message: err instanceof Error ? err.message : 'Could not archive task.',
-      });
-    } finally {
-      setArchiving(false);
-    }
-  };
-
-  return (
-    <li className="p-4 sm:p-5 space-y-3">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-[128px_1fr_160px]">
-        <div>
-          <label
-            htmlFor={`task-time-${task.id}`}
-            className="block text-xs font-medium text-[var(--text-muted)]"
-          >
-            Time
-          </label>
-          <input
-            id={`task-time-${task.id}`}
-            type="time"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            className="mt-1 w-full min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)] tabular-nums"
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor={`task-title-${task.id}`}
-            className="block text-xs font-medium text-[var(--text-muted)]"
-          >
-            Task name
-          </label>
-          <input
-            id={`task-title-${task.id}`}
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="mt-1 w-full min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor={`task-days-${task.id}`}
-            className="block text-xs font-medium text-[var(--text-muted)]"
-          >
-            Days
-          </label>
-          <select
-            id={`task-days-${task.id}`}
-            value={preset}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val === 'everyday' || val === 'weekdays' || val === 'weekends') {
-                setDays(presetToDays(val));
-              }
-            }}
-            className="mt-1 w-full min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
-          >
-            <option value="everyday">Every day</option>
-            <option value="weekdays">Weekdays</option>
-            <option value="weekends">Weekends</option>
-            {preset === 'custom' && (
-              <option value="custom">{formatDaysSummary(days)}</option>
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1B1F]/65 backdrop-blur-xs p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-task-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+    >
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[16px] border border-[var(--border-line)] bg-[var(--bg-card)] shadow-2xl"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-line)] px-5 py-4">
+          <div>
+            <h3
+              id="edit-task-modal-title"
+              className="font-display text-lg font-semibold text-[var(--text-ink)]"
+            >
+              Edit task
+            </h3>
+            {task.archived_on && (
+              <p className="text-xs text-[var(--text-muted)]">
+                Archived on {task.archived_on}
+              </p>
             )}
-          </select>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            aria-label="Close edit task dialog"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-5">
+          <div>
+            <label
+              htmlFor="edit-task-checklist"
+              className="block text-xs font-medium text-[var(--text-muted)]"
+            >
+              Checklist
+            </label>
+            <select
+              id="edit-task-checklist"
+              value={checklistId}
+              onChange={(e) => setChecklistId(e.target.value)}
+              className="mt-1 w-full min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
+            >
+              {checklists.map((cl) => (
+                <option key={cl.id} value={cl.id}>
+                  {cl.name}
+                  {!cl.is_active ? ' (Hidden)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_150px]">
+            <div>
+              <label
+                htmlFor="edit-task-title"
+                className="block text-xs font-medium text-[var(--text-muted)]"
+              >
+                Task title *
+              </label>
+              <input
+                id="edit-task-title"
+                type="text"
+                maxLength={160}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Check walk-in fridge temp"
+                className="mt-1 w-full min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="edit-task-time"
+                  className="block text-xs font-medium text-[var(--text-muted)]"
+                >
+                  Time *
+                </label>
+                {timePreview && (
+                  <span className="text-[11px] font-semibold text-[#D48E0D] tabular-nums">
+                    {timePreview}
+                  </span>
+                )}
+              </div>
+              <input
+                id="edit-task-time"
+                type="time"
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                className="mt-1 w-full min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)] tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="edit-task-instructions"
+              className="block text-xs font-medium text-[var(--text-muted)]"
+            >
+              Instructions (optional)
+            </label>
+            <textarea
+              id="edit-task-instructions"
+              rows={3}
+              maxLength={480}
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              placeholder="Optional steps or criteria shown to staff..."
+              className="mt-1 w-full rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 py-2.5 text-sm text-[var(--text-ink)]"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-[var(--text-muted)]">
+              Scheduled days *
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { key: 'everyday', label: 'Every day' },
+                  { key: 'weekends', label: 'Weekends' },
+                  { key: 'monthly', label: 'Monthly' },
+                ] as const
+              ).map((opt) => {
+                const active = preset === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => {
+                      if (opt.key === 'monthly') {
+                        setIsMonthly(true);
+                      } else {
+                        setIsMonthly(false);
+                        setDays(presetToDays(opt.key));
+                      }
+                    }}
+                    className={`min-h-[36px] rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[#10303A] bg-[#10303A] text-white dark:border-[#EEF4F2] dark:bg-[#EEF4F2] dark:text-[#0B1B1F]'
+                        : 'border-[var(--border-line)] bg-[var(--bg-secondary)] text-[var(--text-ink)] hover:bg-[var(--bg-card)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {isMonthly ? (
+              <div className="rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-secondary)]/40 p-3 space-y-1.5">
+                <label
+                  htmlFor="edit-task-monthly-day"
+                  className="block text-xs font-medium text-[var(--text-muted)]"
+                >
+                  Day of month
+                </label>
+                <select
+                  id="edit-task-monthly-day"
+                  value={monthlyDay}
+                  onChange={(e) => setMonthlyDay(Number(e.target.value))}
+                  className="w-full min-h-[40px] rounded-[10px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
+                >
+                  {MONTH_DAYS.map((d) => (
+                    <option key={d} value={d}>
+                      {formatOrdinalDay(d)} of every month
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Days 29–31 run on the last day of shorter months.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-7 gap-1.5">
+                {DAY_OPTIONS.map(({ day, label }) => {
+                  const selected = days.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => toggleDay(day)}
+                      className={`min-h-[36px] rounded-[10px] border text-xs font-semibold transition-colors cursor-pointer ${
+                        selected
+                          ? 'border-[#E8A317] bg-[#E8A317] text-[#10303A]'
+                          : 'border-[var(--border-line)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-ink)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-secondary)]/40 px-4 py-2.5">
+            <label className="inline-flex min-h-[36px] items-center gap-2 text-sm font-medium text-[var(--text-ink)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={requiresPhoto}
+                onChange={(e) => setRequiresPhoto(e.target.checked)}
+                className="h-4 w-4 accent-[#E8A317]"
+              />
+              Photo required
+            </label>
+            <label className="inline-flex min-h-[36px] items-center gap-2 text-sm font-medium text-[var(--text-ink)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={requiresNote}
+                onChange={(e) => setRequiresNote(e.target.checked)}
+                className="h-4 w-4 accent-[#E8A317]"
+              />
+              Note required
+            </label>
+          </div>
+
+          {formError && (
+            <p role="alert" className="text-sm font-medium text-[#C0392B]">
+              {formError}
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-line)] px-5 py-4">
+          <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={saving}>
+            <Save className="h-4 w-4" />
+            Save changes
+          </Button>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+}
+
+function ConfirmDeleteTaskModal({
+  task,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  task: Task | null;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    if (!task) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [task, busy, onClose]);
+
+  if (!task || typeof document === 'undefined') return null;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1B1F]/65 backdrop-blur-xs p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="del-task-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="w-full max-w-md rounded-[16px] border border-[var(--border-line)] bg-[var(--bg-card)] p-5 shadow-xl space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <h3
+            id="del-task-title"
+            className="font-display text-lg font-semibold text-[var(--text-ink)]"
+          >
+            Delete task permanently?
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label="Close dialog"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+          Delete <strong>{task.title}</strong>? If this task has past completion history,
+          use <strong>Archive</strong> instead to preserve reports.
+        </p>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="danger" size="sm" loading={busy} onClick={onConfirm}>
+            Delete
+          </Button>
         </div>
       </div>
-
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <input
-          aria-label="Task instructions (optional)"
-          type="text"
-          value={instructions}
-          onChange={(e) => setInstructions(e.target.value)}
-          placeholder="Optional instructions for staff"
-          className="w-full min-w-0 md:flex-1 min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-xs text-[var(--text-ink)]"
-        />
-
-        <div className="flex flex-wrap items-center gap-3 sm:gap-4 shrink-0">
-          <label className="inline-flex min-h-[44px] items-center gap-2 text-xs font-medium text-[var(--text-ink)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={requiresPhoto}
-              onChange={(e) => setRequiresPhoto(e.target.checked)}
-              className="h-4 w-4 accent-[#E8A317]"
-            />
-            Photo required
-          </label>
-
-          <label className="inline-flex min-h-[44px] items-center gap-2 text-xs font-medium text-[var(--text-ink)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={requiresNote}
-              onChange={(e) => setRequiresNote(e.target.checked)}
-              className="h-4 w-4 accent-[#E8A317]"
-            />
-            Note required
-          </label>
-
-          <Button
-            variant={dirty ? 'primary' : 'ghost'}
-            size="sm"
-            disabled={!dirty}
-            loading={saving}
-            onClick={handleSave}
-          >
-            <Save className="h-3.5 w-3.5" />
-            Save
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={archiving}
-            onClick={handleArchive}
-          >
-            <Archive className="h-3.5 w-3.5" />
-            Archive
-          </Button>
-        </div>
-      </div>
-    </li>
+    </div>,
+    document.body
   );
 }
 
@@ -241,12 +500,20 @@ function ChecklistEditorCard({
   tasks,
   company,
   storeDate,
+  filter,
+  searchQuery,
+  onEditTask,
+  onDeleteTask,
   onChanged,
 }: {
   checklist: Checklist;
   tasks: Task[];
   company: Company;
   storeDate: string;
+  filter: StatusFilter;
+  searchQuery: string;
+  onEditTask: (task: Task) => void;
+  onDeleteTask: (task: Task) => void;
   onChanged: () => Promise<void>;
 }) {
   const { pushToast } = useToast();
@@ -257,18 +524,25 @@ function ChecklistEditorCard({
   const [newTime, setNewTime] = useState('10:30');
   const [newTitle, setNewTitle] = useState('');
   const [newInstructions, setNewInstructions] = useState('');
-  const [newPreset, setNewPreset] = useState<'everyday' | 'weekdays' | 'weekends'>('everyday');
+  const [newPreset, setNewPreset] = useState<'everyday' | 'weekends' | 'monthly'>('everyday');
+  const [newMonthlyDay, setNewMonthlyDay] = useState(1);
   const [newPhoto, setNewPhoto] = useState(false);
   const [newNote, setNewNote] = useState(false);
   const [addingTask, setAddingTask] = useState(false);
-  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
 
   useEffect(() => {
     setName(checklist.name);
   }, [checklist.name]);
 
+  const matchSearch = (t: Task) => {
+    if (!searchQuery) return true;
+    const cleanInst = parseMonthlySchedule(t.instructions).cleanInstructions;
+    return `${t.title} ${cleanInst}`.toLowerCase().includes(searchQuery);
+  };
+
   const activeTasks = tasks
-    .filter((t) => !t.archived_on)
+    .filter((t) => !t.archived_on && matchSearch(t))
     .sort(
       (a, b) =>
         parseTimeToStoreMinutes(a.scheduled_time, company.day_cutoff_hours) -
@@ -276,12 +550,15 @@ function ChecklistEditorCard({
     );
 
   const archivedTasks = tasks
-    .filter((t) => Boolean(t.archived_on))
+    .filter((t) => Boolean(t.archived_on) && matchSearch(t))
     .sort(
       (a, b) =>
         parseTimeToStoreMinutes(a.scheduled_time, company.day_cutoff_hours) -
         parseTimeToStoreMinutes(b.scheduled_time, company.day_cutoff_hours)
     );
+
+  const showActive = filter === 'active' || filter === 'all';
+  const showArchived = filter === 'archived' || filter === 'all';
 
   const handleRename = async () => {
     const parsed = checklistSchema.safeParse({ name });
@@ -324,7 +601,7 @@ function ChecklistEditorCard({
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    const days = presetToDays(newPreset);
+    const days = newPreset === 'monthly' ? [0, 1, 2, 3, 4, 5, 6] : presetToDays(newPreset);
     const parsed = taskSchema.safeParse({
       title: newTitle,
       instructions: newInstructions.trim() || undefined,
@@ -341,6 +618,10 @@ function ChecklistEditorCard({
       return;
     }
 
+    const encodedInstructions = applyMonthlySchedule(
+      parsed.data.instructions,
+      newPreset === 'monthly' ? newMonthlyDay : null
+    );
     const highestSort = tasks.reduce((max, t) => Math.max(max, t.sort_order), 0);
     setAddingTask(true);
     try {
@@ -348,8 +629,8 @@ function ChecklistEditorCard({
         companyId: company.id,
         checklistId: checklist.id,
         title: parsed.data.title,
-        instructions: parsed.data.instructions,
-        scheduled_time: `${parsed.data.scheduled_time}:00`,
+        instructions: encodedInstructions ?? undefined,
+        scheduled_time: `${parsed.data.scheduled_time.slice(0, 5)}:00`,
         days_of_week: parsed.data.days_of_week,
         requires_note: parsed.data.requires_note,
         requires_photo: parsed.data.requires_photo,
@@ -371,8 +652,24 @@ function ChecklistEditorCard({
     }
   };
 
+  const handleArchive = async (task: Task) => {
+    setBusyTaskId(task.id);
+    try {
+      await archiveTask(task.id, storeDate);
+      await onChanged();
+      pushToast({ tone: 'info', message: `Archived "${task.title}".` });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not archive task.',
+      });
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
   const handleRestore = async (task: Task) => {
-    setRestoringId(task.id);
+    setBusyTaskId(task.id);
     try {
       await restoreTask(task.id);
       await onChanged();
@@ -383,7 +680,7 @@ function ChecklistEditorCard({
         message: err instanceof Error ? err.message : 'Could not restore task.',
       });
     } finally {
-      setRestoringId(null);
+      setBusyTaskId(null);
     }
   };
 
@@ -423,98 +720,187 @@ function ChecklistEditorCard({
         </Button>
       </div>
 
-      {activeTasks.length === 0 ? (
-        <div className="px-5 py-6 text-sm text-[var(--text-muted)]">
-          No active tasks in {checklist.name}. Add one below.
-        </div>
-      ) : (
-        <ul className="divide-y divide-[var(--border-line)]">
-          {activeTasks.map((task) => (
-            <TaskEditRow
-              key={task.id}
-              task={task}
-              storeDate={storeDate}
-              onChanged={onChanged}
-            />
-          ))}
-        </ul>
+      {showActive && (
+        activeTasks.length === 0 ? (
+          <div className="px-5 py-6 text-sm text-[var(--text-muted)]">
+            {searchQuery
+              ? 'No matching active tasks in this checklist.'
+              : `No active tasks in ${checklist.name}. Add one below.`}
+          </div>
+        ) : (
+          <ul className="divide-y divide-[var(--border-line)]">
+            {activeTasks.map((task) => {
+              const isBusy = busyTaskId === task.id;
+              const { cleanInstructions } = parseMonthlySchedule(task.instructions);
+              return (
+                <li
+                  key={task.id}
+                  className="p-4 sm:px-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between hover:bg-[var(--bg-secondary)]/25 transition-colors"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-semibold text-[#D48E0D] tabular-nums">
+                        {formatScheduledTime(task.scheduled_time)}
+                      </span>
+                      <span className="text-[var(--text-muted)]">
+                        {formatDaysSummary(task.days_of_week, task.instructions)}
+                      </span>
+                      {task.requires_photo && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-ink)]">
+                          <Camera className="h-3 w-3" />
+                          Photo
+                        </span>
+                      )}
+                      {task.requires_note && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-ink)]">
+                          <FileText className="h-3 w-3" />
+                          Note
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm font-semibold text-[var(--text-ink)]">{task.title}</p>
+                    {cleanInstructions && (
+                      <p className="text-xs text-[var(--text-muted)] line-clamp-2">
+                        {cleanInstructions}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => onEditTask(task)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={isBusy}
+                      onClick={() => handleArchive(task)}
+                    >
+                      <Archive className="h-3.5 w-3.5" />
+                      Archive
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={isBusy}
+                      aria-label={`Delete ${task.title}`}
+                      onClick={() => onDeleteTask(task)}
+                      className="text-[#C0392B] hover:text-[#9F2B1F]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )
       )}
 
-      <form
-        onSubmit={handleAddTask}
-        className="border-t border-[var(--border-line)] bg-[var(--bg-secondary)]/40 p-4 sm:p-5 space-y-3"
-      >
-        <p className="text-xs font-semibold text-[var(--text-ink)]">
-          Add task to {checklist.name}
-        </p>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[128px_1fr_160px]">
-          <input
-            aria-label="New task scheduled time"
-            type="time"
-            value={newTime}
-            onChange={(e) => setNewTime(e.target.value)}
-            className="min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)] tabular-nums"
-          />
-          <input
-            aria-label="New task title"
-            type="text"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Task title (e.g. Check walk-in fridge temp)"
-            className="min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
-          />
-          <select
-            aria-label="New task scheduled days"
-            value={newPreset}
-            onChange={(e) =>
-              setNewPreset(e.target.value as 'everyday' | 'weekdays' | 'weekends')
-            }
-            className="min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
+      {showActive && (
+        <form
+          onSubmit={handleAddTask}
+          className="border-t border-[var(--border-line)] bg-[var(--bg-secondary)]/40 p-4 sm:p-5 space-y-3"
+        >
+          <p className="text-xs font-semibold text-[var(--text-ink)]">
+            Add task to {checklist.name}
+          </p>
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              newPreset === 'monthly'
+                ? 'md:grid-cols-[128px_1fr_140px_130px]'
+                : 'md:grid-cols-[128px_1fr_160px]'
+            }`}
           >
-            <option value="everyday">Every day</option>
-            <option value="weekdays">Weekdays</option>
-            <option value="weekends">Weekends</option>
-          </select>
-        </div>
-
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <input
-            aria-label="New task instructions"
-            type="text"
-            value={newInstructions}
-            onChange={(e) => setNewInstructions(e.target.value)}
-            placeholder="Optional instructions"
-            className="w-full min-w-0 md:flex-1 min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-xs text-[var(--text-ink)]"
-          />
-
-          <div className="flex flex-wrap items-center gap-3 sm:gap-4 shrink-0">
-            <label className="inline-flex min-h-[44px] items-center gap-2 text-xs font-medium text-[var(--text-ink)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={newPhoto}
-                onChange={(e) => setNewPhoto(e.target.checked)}
-                className="h-4 w-4 accent-[#E8A317]"
-              />
-              Photo required
-            </label>
-            <label className="inline-flex min-h-[44px] items-center gap-2 text-xs font-medium text-[var(--text-ink)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={newNote}
-                onChange={(e) => setNewNote(e.target.checked)}
-                className="h-4 w-4 accent-[#E8A317]"
-              />
-              Note required
-            </label>
-            <Button type="submit" size="sm" loading={addingTask}>
-              <Plus className="h-4 w-4" />
-              Add task
-            </Button>
+            <input
+              aria-label="New task scheduled time"
+              type="time"
+              value={newTime}
+              onChange={(e) => setNewTime(e.target.value)}
+              className="min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)] tabular-nums"
+            />
+            <input
+              aria-label="New task title"
+              type="text"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="Task title (e.g. Check walk-in fridge temp)"
+              className="min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
+            />
+            <select
+              aria-label="New task scheduled days"
+              value={newPreset}
+              onChange={(e) =>
+                setNewPreset(e.target.value as 'everyday' | 'weekends' | 'monthly')
+              }
+              className="min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
+            >
+              <option value="everyday">Every day</option>
+              <option value="weekends">Weekends</option>
+              <option value="monthly">Monthly</option>
+            </select>
+            {newPreset === 'monthly' && (
+              <select
+                aria-label="Day of month"
+                value={newMonthlyDay}
+                onChange={(e) => setNewMonthlyDay(Number(e.target.value))}
+                className="min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-sm text-[var(--text-ink)]"
+              >
+                {MONTH_DAYS.map((d) => (
+                  <option key={d} value={d}>
+                    Day {d} ({formatOrdinalDay(d)})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
-        </div>
-      </form>
 
-      {archivedTasks.length > 0 && (
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <input
+              aria-label="New task instructions"
+              type="text"
+              maxLength={480}
+              value={newInstructions}
+              onChange={(e) => setNewInstructions(e.target.value)}
+              placeholder="Optional instructions"
+              className="w-full min-w-0 md:flex-1 min-h-[44px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] px-3 text-xs text-[var(--text-ink)]"
+            />
+
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 shrink-0">
+              <label className="inline-flex min-h-[44px] items-center gap-2 text-xs font-medium text-[var(--text-ink)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newPhoto}
+                  onChange={(e) => setNewPhoto(e.target.checked)}
+                  className="h-4 w-4 accent-[#E8A317]"
+                />
+                Photo required
+              </label>
+              <label className="inline-flex min-h-[44px] items-center gap-2 text-xs font-medium text-[var(--text-ink)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newNote}
+                  onChange={(e) => setNewNote(e.target.checked)}
+                  className="h-4 w-4 accent-[#E8A317]"
+                />
+                Note required
+              </label>
+              <Button type="submit" size="sm" loading={addingTask}>
+                <Plus className="h-4 w-4" />
+                Add task
+              </Button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {showArchived && archivedTasks.length > 0 && (
         <div className="border-t border-[var(--border-line)] px-5 py-4 bg-[var(--bg-secondary)]/25">
           <p className="text-xs font-semibold text-[var(--text-muted)] mb-2">
             Archived ({archivedTasks.length})
@@ -532,18 +918,43 @@ function ChecklistEditorCard({
                   <span aria-hidden="true"> · </span>
                   <span className="text-xs">Archived {t.archived_on}</span>
                 </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  loading={restoringId === t.id}
-                  onClick={() => handleRestore(t)}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Restore
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onEditTask(t)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={busyTaskId === t.id}
+                    onClick={() => handleRestore(t)}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Restore
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Delete ${t.title}`}
+                    onClick={() => onDeleteTask(t)}
+                    className="text-[#C0392B] hover:text-[#9F2B1F]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {filter === 'archived' && archivedTasks.length === 0 && (
+        <div className="px-5 py-5 text-sm text-[var(--text-muted)]">
+          No archived tasks in {checklist.name}.
         </div>
       )}
     </Card>
@@ -572,6 +983,19 @@ export function AdminTasksTab({
   const { pushToast } = useToast();
   const [newChecklistName, setNewChecklistName] = useState('');
   const [creatingChecklist, setCreatingChecklist] = useState(false);
+
+  const [filter, setFilter] = useState<StatusFilter>('active');
+  const [search, setSearch] = useState('');
+
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [savingTask, setSavingTask] = useState(false);
+
+  const [pendingDeleteTask, setPendingDeleteTask] = useState<Task | null>(null);
+  const [deletingTask, setDeletingTask] = useState(false);
+
+  const activeCount = useMemo(() => tasks.filter((t) => !t.archived_on).length, [tasks]);
+  const archivedCount = useMemo(() => tasks.filter((t) => Boolean(t.archived_on)).length, [tasks]);
+  const searchQuery = search.trim().toLowerCase();
 
   const handleAddChecklist = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -602,6 +1026,49 @@ export function AdminTasksTab({
       });
     } finally {
       setCreatingChecklist(false);
+    }
+  };
+
+  const handleSaveTask = async (
+    taskId: string,
+    patch: {
+      checklist_id: string;
+      title: string;
+      instructions: string | null;
+      scheduled_time: string;
+      days_of_week: number[];
+      requires_photo: boolean;
+      requires_note: boolean;
+    }
+  ) => {
+    setSavingTask(true);
+    try {
+      await updateTask(taskId, patch);
+      setEditingTask(null);
+      await onChanged();
+      pushToast({ tone: 'success', message: `Saved "${patch.title}".` });
+    } finally {
+      setSavingTask(false);
+    }
+  };
+
+  const handleConfirmDeleteTask = async () => {
+    if (!pendingDeleteTask) return;
+    setDeletingTask(true);
+    try {
+      await deleteTask(pendingDeleteTask.id);
+      const title = pendingDeleteTask.title;
+      setPendingDeleteTask(null);
+      await onChanged();
+      pushToast({ tone: 'success', message: `Deleted "${title}".` });
+    } catch (err) {
+      setPendingDeleteTask(null);
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not delete task.',
+      });
+    } finally {
+      setDeletingTask(false);
     }
   };
 
@@ -654,6 +1121,59 @@ export function AdminTasksTab({
         </form>
       </Card>
 
+      {checklists.length > 0 && (
+        <Card padding="md">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search tasks or instructions..."
+                className="w-full min-h-[42px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] pl-9 pr-9 text-sm text-[var(--text-ink)]"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-ink)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {(
+                [
+                  { key: 'active', label: `Active (${activeCount})` },
+                  { key: 'archived', label: `Archived (${archivedCount})` },
+                  { key: 'all', label: `All (${tasks.length})` },
+                ] as Array<{ key: StatusFilter; label: string }>
+              ).map((opt) => {
+                const active = filter === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setFilter(opt.key)}
+                    className={`min-h-[38px] rounded-[10px] border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[#E8A317] bg-[#E8A317] text-[#10303A]'
+                        : 'border-[var(--border-line)] bg-[var(--bg-secondary)] text-[var(--text-ink)] hover:bg-[var(--bg-card)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Card>
+      )}
+
       {checklists.length === 0 ? (
         <EmptyState
           icon={<ListChecks className="h-6 w-6" />}
@@ -669,11 +1189,34 @@ export function AdminTasksTab({
               tasks={tasks.filter((t) => t.checklist_id === cl.id)}
               company={company}
               storeDate={storeDate}
+              filter={filter}
+              searchQuery={searchQuery}
+              onEditTask={setEditingTask}
+              onDeleteTask={setPendingDeleteTask}
               onChanged={onChanged}
             />
           ))}
         </div>
       )}
+
+      <TaskEditModal
+        task={editingTask}
+        checklists={checklists}
+        saving={savingTask}
+        onSave={handleSaveTask}
+        onClose={() => {
+          if (!savingTask) setEditingTask(null);
+        }}
+      />
+
+      <ConfirmDeleteTaskModal
+        task={pendingDeleteTask}
+        busy={deletingTask}
+        onConfirm={handleConfirmDeleteTask}
+        onClose={() => {
+          if (!deletingTask) setPendingDeleteTask(null);
+        }}
+      />
     </div>
   );
 }

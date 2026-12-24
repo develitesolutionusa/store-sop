@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { Toaster, toast as sonnerToast } from 'sonner';
 
 export type ToastTone = 'success' | 'error' | 'info';
 
@@ -17,70 +17,63 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | undefined>(undefined);
 
-export function ToastProvider({ children }: { children: React.ReactNode }) {
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
+function useIsDarkClass(): boolean {
+  const [isDark, setIsDark] = useState<boolean>(() =>
+    typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+  );
 
-  const removeToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const sync = () => setIsDark(root.classList.contains('dark'));
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
   }, []);
 
-  const pushToast = useCallback(
-    (toast: Omit<ToastItem, 'id'>) => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
-      const duration = toast.tone === 'error' ? 7000 : 4000;
-      window.setTimeout(() => removeToast(id), duration);
-    },
-    [removeToast]
-  );
+  return isDark;
+}
+
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const isDark = useIsDarkClass();
+
+  const pushToast = useCallback((item: Omit<ToastItem, 'id'>) => {
+    const duration = item.tone === 'error' ? 7000 : 4000;
+    const options = {
+      duration,
+      action: item.onRetry
+        ? {
+            label: item.retryLabel || 'Retry',
+            onClick: () => item.onRetry?.(),
+          }
+        : undefined,
+    };
+
+    if (item.tone === 'success') {
+      sonnerToast.success(item.message, options);
+    } else if (item.tone === 'error') {
+      sonnerToast.error(item.message, options);
+    } else {
+      sonnerToast.info(item.message, options);
+    }
+  }, []);
 
   return (
     <ToastContext.Provider value={{ pushToast }}>
       {children}
-      <div
-        aria-live="polite"
-        className="fixed bottom-4 right-4 z-50 flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2 pointer-events-none"
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            role={t.tone === 'error' ? 'alert' : 'status'}
-            className="pointer-events-auto card-surface flex items-start gap-3 p-3.5 animate-fade-up"
-            style={{ boxShadow: 'var(--shadow-elevated)' }}
-          >
-            {t.tone === 'success' ? (
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-[#2F8F5B] mt-0.5" />
-            ) : t.tone === 'error' ? (
-              <AlertCircle className="h-5 w-5 shrink-0 text-[#C0392B] mt-0.5" />
-            ) : (
-              <Info className="h-5 w-5 shrink-0 text-[#E8A317] mt-0.5" />
-            )}
-            <div className="flex-1 text-sm text-[var(--text-ink)]">
-              <p>{t.message}</p>
-              {t.onRetry && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    removeToast(t.id);
-                    t.onRetry?.();
-                  }}
-                  className="mt-1.5 text-xs font-semibold text-[#D48E0D] underline underline-offset-2 cursor-pointer"
-                >
-                  {t.retryLabel || 'Retry'}
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => removeToast(t.id)}
-              aria-label="Dismiss message"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        ))}
-      </div>
+      <Toaster
+        position="bottom-right"
+        richColors
+        closeButton
+        theme={isDark ? 'dark' : 'light'}
+        toastOptions={{
+          style: {
+            borderRadius: '14px',
+            fontFamily: 'inherit',
+          },
+        }}
+      />
     </ToastContext.Provider>
   );
 }

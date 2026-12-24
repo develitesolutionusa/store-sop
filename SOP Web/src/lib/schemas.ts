@@ -31,7 +31,7 @@ export const taskSchema = z.object({
   instructions: z.string().trim().max(500).optional(),
   scheduled_time: z
     .string()
-    .regex(/^\d{2}:\d{2}(:\d{2})?$/, 'Select a valid time (HH:MM).'),
+    .regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'Select a valid 24h time (00:00–23:59).'),
   days_of_week: z
     .array(z.number().int().min(0).max(6))
     .min(1, 'Select at least one scheduled day.'),

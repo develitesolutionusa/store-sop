@@ -1,7 +1,6 @@
 import { Camera, Check, CheckSquare, FileText, Megaphone, RotateCcw } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -10,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { AppLoader } from '../../components/ui/AppLoader';
+import { showToast } from '../../components/ui/AppToast';
 import { recordCompletion, undoCompletion } from '../../api/board';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
@@ -26,6 +26,7 @@ import {
   formatTimezoneShort,
   isDue,
   minutesLate,
+  parseMonthlySchedule,
   parseTimeToStoreMinutes,
   statusFor,
 } from '../../lib/time';
@@ -121,8 +122,9 @@ export function TodayScreen({
     try {
       await recordCompletion({ taskId: task.id });
       await onChanged();
+      showToast.success('Task completed', task.title);
     } catch (err) {
-      Alert.alert('Could not complete task', err instanceof Error ? err.message : 'Try again.');
+      showToast.error('Could not complete task', err instanceof Error ? err.message : 'Try again.');
     } finally {
       setBusyTaskId(null);
     }
@@ -133,8 +135,9 @@ export function TodayScreen({
     try {
       await undoCompletion(comp.id);
       await onChanged();
+      showToast.info('Check-off undone', comp.task_title_snapshot);
     } catch (err) {
-      Alert.alert('Could not undo', err instanceof Error ? err.message : 'Window may have expired.');
+      showToast.error('Could not undo', err instanceof Error ? err.message : 'Window may have expired.');
     } finally {
       setBusyUndoId(null);
     }
@@ -308,11 +311,14 @@ export function TodayScreen({
                       >
                         {task.title}
                       </Text>
-                      {task.instructions ? (
-                        <Text style={[styles.inst, { color: colors.muted }]}>
-                          {task.instructions}
-                        </Text>
-                      ) : null}
+                      {(() => {
+                        const cleanInst = parseMonthlySchedule(
+                          task.instructions
+                        ).cleanInstructions;
+                        return cleanInst ? (
+                          <Text style={[styles.inst, { color: colors.muted }]}>{cleanInst}</Text>
+                        ) : null;
+                      })()}
                       {!isDone && (task.requires_photo || task.requires_note) ? (
                         <View style={styles.reqRow}>
                           {task.requires_photo ? (
@@ -379,9 +385,11 @@ export function TodayScreen({
         onClose={() => setModalTask(null)}
         onSubmit={async ({ note, photoPath }) => {
           if (!modalTask) return;
+          const title = modalTask.title;
           await recordCompletion({ taskId: modalTask.id, note, photoPath });
           setModalTask(null);
           await onChanged();
+          showToast.success('Task completed', title);
         }}
       />
     </ScrollView>

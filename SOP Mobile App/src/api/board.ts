@@ -109,19 +109,28 @@ export async function fetchEmployeeSummaryStats(
   userId: string,
   graceMinutes: number
 ): Promise<{ total: number; onTimePct: number; lateCount: number }> {
-  const { data, error } = await supabase
-    .from('task_completions')
-    .select('minutes_after_scheduled')
-    .eq('completed_by', userId)
-    .is('undone_at', null);
+  const pageSize = 1000;
+  let total = 0;
+  let lateCount = 0;
 
-  if (error) {
-    throw new Error(formatSupabaseError(error, 'Could not load summary stats.'));
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('task_completions')
+      .select('minutes_after_scheduled')
+      .eq('completed_by', userId)
+      .is('undone_at', null)
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      throw new Error(formatSupabaseError(error, 'Could not load summary stats.'));
+    }
+    const rows = (data ?? []) as Array<{ minutes_after_scheduled: number }>;
+    total += rows.length;
+    lateCount += rows.filter((r) => r.minutes_after_scheduled > graceMinutes).length;
+    if (rows.length < pageSize) break;
   }
-  const rows = (data ?? []) as Array<{ minutes_after_scheduled: number }>;
-  const total = rows.length;
+
   if (total === 0) return { total: 0, onTimePct: 100, lateCount: 0 };
-  const lateCount = rows.filter((r) => r.minutes_after_scheduled > graceMinutes).length;
   return {
     total,
     onTimePct: Math.round(((total - lateCount) / total) * 100),

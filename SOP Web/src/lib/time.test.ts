@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyMonthlySchedule,
   canUndoCompletion,
   formatClockInTz,
+  formatDaysSummary,
+  formatOrdinalDay,
   formatTimezoneLabel,
   formatTimezoneOffset,
   formatTimezoneShort,
@@ -10,6 +13,7 @@ import {
   isValidTimezone,
   minutesAfterScheduledInTz,
   minutesLate,
+  parseMonthlySchedule,
   statusFor,
   storeDate,
   storeNow,
@@ -160,6 +164,60 @@ describe('isDue & canUndoCompletion', () => {
     expect(isDue(task, '2026-12-15', chicago)).toBe(false);
     // Weekend -> not due
     expect(isDue({ ...task, archived_on: null, created_at: '2026-12-01T15:00:00Z' }, '2026-12-19', chicago)).toBe(false);
+  });
+
+  it('parses, encodes, formats, and evaluates monthly schedules with end-of-month clamping', () => {
+    expect(formatOrdinalDay(1)).toBe('1st');
+    expect(formatOrdinalDay(2)).toBe('2nd');
+    expect(formatOrdinalDay(3)).toBe('3rd');
+    expect(formatOrdinalDay(11)).toBe('11th');
+    expect(formatOrdinalDay(22)).toBe('22nd');
+    expect(formatOrdinalDay(31)).toBe('31st');
+
+    expect(parseMonthlySchedule('[Monthly: Day 15] Check fire extinguisher')).toEqual({
+      monthlyDay: 15,
+      cleanInstructions: 'Check fire extinguisher',
+    });
+    expect(parseMonthlySchedule('[Monthly: Day 1]')).toEqual({
+      monthlyDay: 1,
+      cleanInstructions: '',
+    });
+    expect(parseMonthlySchedule('Normal instructions')).toEqual({
+      monthlyDay: null,
+      cleanInstructions: 'Normal instructions',
+    });
+
+    expect(applyMonthlySchedule('Inspect grease trap', 10)).toBe(
+      '[Monthly: Day 10] Inspect grease trap'
+    );
+    expect(applyMonthlySchedule('[Monthly: Day 10] Inspect grease trap', null)).toBe(
+      'Inspect grease trap'
+    );
+    expect(applyMonthlySchedule('', 5)).toBe('[Monthly: Day 5]');
+    expect(applyMonthlySchedule('[Monthly: Day 5]', null)).toBeNull();
+
+    expect(formatDaysSummary([0, 1, 2, 3, 4, 5, 6], '[Monthly: Day 21] Test')).toBe(
+      'Monthly (21st)'
+    );
+    expect(formatDaysSummary([0, 6], 'Weekend check')).toBe('Weekends');
+
+    const monthlyTask = {
+      days_of_week: [0, 1, 2, 3, 4, 5, 6],
+      archived_on: null,
+      created_at: '2026-01-01T15:00:00Z',
+      instructions: '[Monthly: Day 31] Deep clean freezer',
+    };
+    // Exact 31st day
+    expect(isDue(monthlyTask, '2026-01-31', chicago)).toBe(true);
+    expect(isDue(monthlyTask, '2026-01-30', chicago)).toBe(false);
+    // Clamps to Feb 28 (non-leap year 2026) and Apr 30
+    expect(isDue(monthlyTask, '2026-02-28', chicago)).toBe(true);
+    expect(isDue(monthlyTask, '2026-02-27', chicago)).toBe(false);
+    expect(isDue(monthlyTask, '2026-04-30', chicago)).toBe(true);
+    expect(isDue(monthlyTask, '2026-04-29', chicago)).toBe(false);
+    // Non-matching day in March
+    expect(isDue(monthlyTask, '2026-03-15', chicago)).toBe(false);
+    expect(isDue(monthlyTask, '2026-03-31', chicago)).toBe(true);
   });
 
   it('enforces undo window for employees and allows admin anytime', () => {

@@ -1,7 +1,6 @@
 import { Camera, LayoutDashboard, RotateCcw } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { AppLoader } from '../../components/ui/AppLoader';
+import { showToast } from '../../components/ui/AppToast';
 import { undoCompletion } from '../../api/board';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
@@ -113,8 +113,9 @@ export function DashboardScreen({
     try {
       await undoCompletion(comp.id);
       await onChanged();
+      showToast.info('Check-off undone', comp.task_title_snapshot);
     } catch (err) {
-      Alert.alert('Could not undo', err instanceof Error ? err.message : 'Try again.');
+      showToast.error('Could not undo', err instanceof Error ? err.message : 'Try again.');
     } finally {
       setBusyUndoId(null);
     }
@@ -177,6 +178,14 @@ export function DashboardScreen({
         </View>
       </AppCard>
 
+      {dueTasks.length === 0 ? (
+        <EmptyState
+          icon={<LayoutDashboard size={22} color={colors.muted} />}
+          title="No tasks scheduled today"
+          description="Create or restore tasks in the Tasks tab to start tracking today's shift."
+        />
+      ) : null}
+
       {activeChecklists.map((cl) => {
         const clTasks = dueTasks.filter((t) => t.checklist_id === cl.id);
         if (clTasks.length === 0) return null;
@@ -215,6 +224,9 @@ export function DashboardScreen({
                         ? `${comp.completed_by_name_snapshot} at ${formatTimestampInTz(comp.completed_at, company.timezone)} ${formatTimezoneShort(company.timezone, new Date(comp.completed_at))}`
                         : 'Not marked done'}
                     </Text>
+                    {comp?.note ? (
+                      <Text style={[styles.note, { color: colors.ink }]}>Note: {comp.note}</Text>
+                    ) : null}
                   </View>
                   {comp ? (
                     <View style={styles.actions}>
@@ -274,5 +286,6 @@ const styles = StyleSheet.create({
   time: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   title: { fontSize: 14, fontWeight: '600' },
   sub: { fontSize: 12, marginTop: 2 },
+  note: { fontSize: 12, marginTop: 3 },
   actions: { alignItems: 'flex-end', gap: 6 },
 });

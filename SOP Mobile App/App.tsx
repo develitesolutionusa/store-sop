@@ -1,9 +1,13 @@
 import { NavigationContainer } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
+import { AlertCircle, LogOut } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AppButton } from './src/components/ui/AppButton';
 import { AppLoader } from './src/components/ui/AppLoader';
+import { AppToastHost } from './src/components/ui/AppToast';
+import { EmptyState } from './src/components/ui/EmptyState';
 import { LogoMark } from './src/components/ui/LogoMark';
 import { SessionProvider, useSession } from './src/hooks/useSession';
 import { ThemeProvider, useTheme } from './src/hooks/useTheme';
@@ -60,7 +64,22 @@ function RootNavigator() {
         />
       ) : context.role === 'employee' && context.company ? (
         <EmployeeTabs context={context} onSignOut={() => logout()} />
-      ) : null}
+      ) : (
+        <View style={[styles.fallback, { backgroundColor: colors.paper }]}>
+          <EmptyState
+            icon={<AlertCircle size={22} color={colors.missed} />}
+            title="No company linked"
+            description="Your account is not assigned to an active company. Contact your manager or platform administrator."
+          />
+          <AppButton
+            label="Sign out"
+            variant="ghost"
+            onPress={() => logout()}
+            icon={<LogOut size={16} color={colors.ink} />}
+            style={{ marginTop: 12 }}
+          />
+        </View>
+      )}
       <StatusBar style={isDark ? 'light' : 'dark'} />
     </NavigationContainer>
   );
@@ -75,6 +94,7 @@ export default function App() {
         <SessionProvider>
           <RootNavigator />
         </SessionProvider>
+        <AppToastHost />
       </ThemeProvider>
     </SafeAreaProvider>
   );
@@ -86,5 +106,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  fallback: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 16,
   },
 });

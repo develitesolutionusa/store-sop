@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { uploadCompletionPhotoFromUri } from '../../api/photos';
 import { AppButton } from '../../components/ui/AppButton';
 import { useTheme } from '../../hooks/useTheme';
+import { parseMonthlySchedule } from '../../lib/time';
 import { RADIUS } from '../../theme/tokens';
 import type { Task } from '../../types/domain';
 
@@ -144,9 +145,12 @@ export function CompletionModal({
               <X size={20} color={colors.muted} />
             </Pressable>
           </View>
-          {task.instructions ? (
-            <Text style={[styles.desc, { color: colors.muted }]}>{task.instructions}</Text>
-          ) : null}
+          {(() => {
+            const cleanInst = parseMonthlySchedule(task.instructions).cleanInstructions;
+            return cleanInst ? (
+              <Text style={[styles.desc, { color: colors.muted }]}>{cleanInst}</Text>
+            ) : null;
+          })()}
 
           <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
             {task.requires_photo ? (

@@ -76,6 +76,7 @@ export async function updateTask(
   patch: Partial<
     Pick<
       Task,
+      | 'checklist_id'
       | 'title'
       | 'instructions'
       | 'scheduled_time'
@@ -99,4 +100,32 @@ export async function archiveTask(taskId: string, storeDate: string): Promise<vo
 
 export async function restoreTask(taskId: string): Promise<void> {
   await updateTask(taskId, { archived_on: null });
+}
+
+export async function deleteTask(taskId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('tasks')
+    .delete()
+    .eq('id', taskId)
+    .select('id');
+
+  if (error) {
+    if (error.code === '23503') {
+      throw new Error(
+        'This task has completion history and cannot be permanently deleted. Use Archive instead to keep your reports accurate.'
+      );
+    }
+    if (error.code === '42501' || error.message?.toLowerCase().includes('row-level security')) {
+      throw new Error(
+        'Permanent deletion is not permitted for your account. Use Archive instead.'
+      );
+    }
+    throw new Error(formatSupabaseError(error, 'Could not delete task.'));
+  }
+
+  if (!data || data.length === 0) {
+    throw new Error(
+      'Could not delete task. It may already be removed or blocked by permissions. Use Archive instead.'
+    );
+  }
 }

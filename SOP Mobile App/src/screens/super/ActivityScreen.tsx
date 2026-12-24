@@ -24,6 +24,39 @@ import type { AuditLog } from '../../types/domain';
 
 const SUPER_TZ_KEY = 'store-sop-super-tz';
 
+function formatPlatformEvent(entry: AuditLog): string {
+  const details = entry.details || {};
+  const companyName =
+    typeof details.company_name === 'string'
+      ? details.company_name
+      : typeof details.name === 'string'
+        ? details.name
+        : '';
+  const act = entry.action.toLowerCase();
+
+  if (act.includes('create_company') || (act.includes('create') && entry.entity === 'company')) {
+    return companyName ? `Created company "${companyName}"` : 'Created a company';
+  }
+  if (act.includes('pause') || details.status === 'paused') {
+    return companyName ? `Paused "${companyName}"` : 'Paused a company';
+  }
+  if (act.includes('resume') || details.status === 'active') {
+    return companyName ? `Resumed "${companyName}"` : 'Resumed a company';
+  }
+  if (act.includes('plan') || typeof details.plan === 'string') {
+    const planLabel = typeof details.plan === 'string' ? ` to ${details.plan}` : '';
+    return companyName
+      ? `Changed plan for "${companyName}"${planLabel}`
+      : `Changed company plan${planLabel}`;
+  }
+  if (act.includes('reset_code')) {
+    return companyName
+      ? `Issued new admin code for "${companyName}"`
+      : 'Issued a new admin code';
+  }
+  return companyName ? `${entry.action} — ${companyName}` : `${entry.action} (${entry.entity})`;
+}
+
 export function ActivityScreen({
   displayTimezone: controlledTz,
   onDisplayTimezoneChange,
@@ -129,7 +162,7 @@ export function ActivityScreen({
                 style={[styles.row, idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
               >
                 <Text style={[styles.action, { color: colors.ink }]}>
-                  {entry.action} ({entry.entity})
+                  {formatPlatformEvent(entry)}
                 </Text>
                 <Text style={[styles.time, { color: colors.muted }]}>
                   {formatDateTimeInTz(entry.created_at, displayTz)}{' '}

@@ -16,6 +16,7 @@ import {
   formatTimezoneShort,
   isDue,
   minutesLate,
+  parseMonthlySchedule,
   parseTimeToStoreMinutes,
   statusFor,
 } from '@/src/lib/time';
@@ -417,11 +418,16 @@ export function EmployeeTodayTab({
                               <p className="mt-1 text-base font-medium text-[var(--text-ink)]">
                                 {task.title}
                               </p>
-                              {task.instructions && (
-                                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                                  {task.instructions}
-                                </p>
-                              )}
+                              {(() => {
+                                const cleanInst = parseMonthlySchedule(
+                                  task.instructions
+                                ).cleanInstructions;
+                                return cleanInst ? (
+                                  <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                                    {cleanInst}
+                                  </p>
+                                ) : null;
+                              })()}
 
                               {comp && (
                                 <div className="mt-2 space-y-1.5">

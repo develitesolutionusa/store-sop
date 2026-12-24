@@ -206,7 +206,7 @@ export async function shareCsvReport(params: {
   const csv = buildCsvReport(params.rows);
   const file = new File(Paths.cache, filename);
   file.create({ overwrite: true });
-  file.write(csv);
+  await file.write(csv);
 
   await Sharing.shareAsync(file.uri, {
     mimeType: 'text/csv',
@@ -245,11 +245,12 @@ export async function shareExcelReport(params: {
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Report');
-  const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+  const arrayOut = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer | number[];
+  const bytes = new Uint8Array(arrayOut);
 
   const file = new File(Paths.cache, filename);
   file.create({ overwrite: true });
-  file.write(base64, { encoding: 'base64' });
+  await file.write(bytes);
 
   await Sharing.shareAsync(file.uri, {
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

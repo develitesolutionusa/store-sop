@@ -7,20 +7,30 @@ export async function fetchCompletionsRange(
   fromDate: string,
   toDate: string
 ): Promise<TaskCompletion[]> {
-  const { data, error } = await supabase
-    .from('task_completions')
-    .select('*')
-    .eq('company_id', companyId)
-    .gte('store_date', fromDate)
-    .lte('store_date', toDate)
-    .is('undone_at', null)
-    .order('store_date', { ascending: false })
-    .order('completed_at', { ascending: false });
+  const pageSize = 1000;
+  const allRows: TaskCompletion[] = [];
 
-  if (error) {
-    throw new Error(formatSupabaseError(error, 'Could not load completions for reports.'));
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('task_completions')
+      .select('*')
+      .eq('company_id', companyId)
+      .gte('store_date', fromDate)
+      .lte('store_date', toDate)
+      .is('undone_at', null)
+      .order('store_date', { ascending: false })
+      .order('completed_at', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      throw new Error(formatSupabaseError(error, 'Could not load completions for reports.'));
+    }
+    const page = (data ?? []) as TaskCompletion[];
+    allRows.push(...page);
+    if (page.length < pageSize) break;
   }
-  return (data ?? []) as TaskCompletion[];
+
+  return allRows;
 }
 
 export async function fetchCompanyAuditLog(

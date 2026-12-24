@@ -8,9 +8,8 @@ import {
   FileSpreadsheet,
   FileText,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -23,6 +22,7 @@ import { fetchCompletionsRange } from '../../api/reports';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
 import { AppLoader } from '../../components/ui/AppLoader';
+import { showToast } from '../../components/ui/AppToast';
 import { CalendarModal } from '../../components/ui/CalendarModal';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PhotoPreviewModal } from '../../components/ui/PhotoPreviewModal';
@@ -173,6 +173,16 @@ export function ReportsScreen({
   const [fromDate, setFromDate] = useState(() => shiftIsoDate(todayStoreDate, -6));
   const [toDate, setToDate] = useState(todayStoreDate);
   const [exporting, setExporting] = useState<'csv' | 'excel' | 'pdf' | null>(null);
+  const prevTodayRef = useRef(todayStoreDate);
+
+  useEffect(() => {
+    const prevToday = prevTodayRef.current;
+    if (!todayStoreDate || prevToday === todayStoreDate) return;
+    prevTodayRef.current = todayStoreDate;
+    setSelectedDate((curr) => (curr === prevToday || curr > todayStoreDate ? todayStoreDate : curr));
+    setToDate((curr) => (curr === prevToday || curr > todayStoreDate ? todayStoreDate : curr));
+    setFromDate((curr) => (curr > todayStoreDate ? todayStoreDate : curr));
+  }, [todayStoreDate]);
 
   const load = useCallback(
     async (isPull = false) => {
@@ -201,16 +211,16 @@ export function ReportsScreen({
 
   const buildRangeExportRows = async (): Promise<ReportExportRow[] | null> => {
     if (fromDate > toDate) {
-      Alert.alert('Invalid dates', 'From date must be on or before To date.');
+      showToast.error('Invalid dates', 'From date must be on or before To date.');
       return null;
     }
     if (toDate > todayStoreDate) {
-      Alert.alert('Invalid dates', 'Future dates cannot be included in exports.');
+      showToast.error('Invalid dates', 'Future dates cannot be included in exports.');
       return null;
     }
     const totalDays = diffDaysInclusive(fromDate, toDate);
     if (totalDays > 62) {
-      Alert.alert('Range too long', 'Export range cannot exceed 62 days.');
+      showToast.error('Range too long', 'Export range cannot exceed 62 days.');
       return null;
     }
 
@@ -242,14 +252,16 @@ export function ReportsScreen({
       const exportRows = await buildRangeExportRows();
       if (!exportRows) return;
       if (exportRows.length === 0) {
-        Alert.alert('No data', 'No tasks were scheduled in the selected date range.');
+        showToast.info('No data', 'No tasks were scheduled in the selected date range.');
         return;
       }
 
       if (format === 'csv') {
         await shareCsvReport({ fromDate, toDate, rows: exportRows });
+        showToast.success('CSV ready', `Prepared ${exportRows.length} rows.`);
       } else if (format === 'excel') {
         await shareExcelReport({ fromDate, toDate, rows: exportRows });
+        showToast.success('Excel ready', `Prepared ${exportRows.length} rows.`);
       } else {
         await sharePdfReport({
           companyName: company.name,
@@ -257,9 +269,10 @@ export function ReportsScreen({
           toDate,
           rows: exportRows,
         });
+        showToast.success('PDF ready', `Prepared ${exportRows.length} rows.`);
       }
     } catch (err) {
-      Alert.alert(
+      showToast.error(
         'Export failed',
         err instanceof Error ? err.message : 'Could not export report.'
       );

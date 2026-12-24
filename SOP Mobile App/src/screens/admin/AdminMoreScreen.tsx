@@ -1,7 +1,6 @@
 import { Globe, Megaphone, Sliders } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +12,7 @@ import { updateCompanySettings } from '../../api/reports';
 import { AccountView } from '../../components/AccountView';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
+import { showToast } from '../../components/ui/AppToast';
 import { TimezonePickerModal } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
 import { companySettingsSchema } from '../../lib/schemas';
@@ -38,7 +38,8 @@ export function AdminMoreScreen({
   const [undo, setUndo] = useState(String(company.undo_minutes));
   const [cutoff, setCutoff] = useState(String(company.day_cutoff_hours));
   const [notice, setNotice] = useState(company.notice || '');
-  const [saving, setSaving] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [savingNotice, setSavingNotice] = useState(false);
 
   useEffect(() => {
     setTimezone(company.timezone);
@@ -54,27 +55,71 @@ export function AdminMoreScreen({
     company.notice,
   ]);
 
-  const handleSave = async (nextNotice: string | null) => {
+  const parseWholeNumber = (raw: string, label: string): number | null => {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      showToast.error('Check settings', `${label} must be a whole number.`);
+      return null;
+    }
+    return Number(trimmed);
+  };
+
+  const handleSaveSettings = async () => {
+    const graceVal = parseWholeNumber(grace, 'Grace minutes');
+    if (graceVal === null) return;
+    const undoVal = parseWholeNumber(undo, 'Undo minutes');
+    if (undoVal === null) return;
+    const cutoffVal = parseWholeNumber(cutoff, 'Day cutoff hours');
+    if (cutoffVal === null) return;
+
     const parsed = companySettingsSchema.safeParse({
       timezone,
-      grace_minutes: Number(grace),
-      undo_minutes: Number(undo),
-      day_cutoff_hours: Number(cutoff),
-      notice: nextNotice,
+      grace_minutes: graceVal,
+      undo_minutes: undoVal,
+      day_cutoff_hours: cutoffVal,
+      notice: company.notice ?? null,
     });
     if (!parsed.success) {
-      Alert.alert('Check settings', parsed.error.issues[0]?.message || 'Invalid values.');
+      showToast.error('Check settings', parsed.error.issues[0]?.message || 'Invalid values.');
       return;
     }
-    setSaving(true);
+    setSavingSettings(true);
     try {
       await updateCompanySettings(company.id, parsed.data);
       await onCompanyUpdated();
-      Alert.alert('Saved', 'Store settings updated.');
+      showToast.success('Saved', 'Store timing rules updated.');
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Could not save settings.');
+      showToast.error('Error', err instanceof Error ? err.message : 'Could not save settings.');
     } finally {
-      setSaving(false);
+      setSavingSettings(false);
+    }
+  };
+
+  const handleSaveNotice = async (nextNotice: string | null) => {
+    const parsed = companySettingsSchema.safeParse({
+      timezone: company.timezone,
+      grace_minutes: company.grace_minutes,
+      undo_minutes: company.undo_minutes,
+      day_cutoff_hours: company.day_cutoff_hours,
+      notice: nextNotice,
+    });
+    if (!parsed.success) {
+      showToast.error('Check announcement', parsed.error.issues[0]?.message || 'Invalid text.');
+      return;
+    }
+    setSavingNotice(true);
+    try {
+      await updateCompanySettings(company.id, parsed.data);
+      await onCompanyUpdated();
+      setNotice(nextNotice || '');
+      showToast.success(
+        nextNotice ? 'Announcement posted' : 'Announcement cleared',
+        nextNotice ? 'Staff will see this on their Today screen.' : 'Removed from staff view.'
+      );
+    } catch (err) {
+      showToast.error('Error', err instanceof Error ? err.message : 'Could not update announcement.');
+    } finally {
+      setSavingNotice(false);
     }
   };
 
@@ -140,8 +185,8 @@ export function AdminMoreScreen({
 
         <AppButton
           label="Save settings"
-          loading={saving}
-          onPress={() => handleSave(notice.trim() || null)}
+          loading={savingSettings}
+          onPress={handleSaveSettings}
           style={{ marginTop: 12 }}
         />
       </AppCard>
@@ -163,26 +208,23 @@ export function AdminMoreScreen({
         <View style={styles.btnRow}>
           <AppButton
             label="Post"
-            loading={saving}
-            onPress={() => handleSave(notice.trim() || null)}
+            loading={savingNotice}
+            onPress={() => handleSaveNotice(notice.trim() || null)}
             style={{ flex: 1 }}
           />
           {company.notice ? (
             <AppButton
               label="Clear"
               variant="ghost"
-              loading={saving}
-              onPress={() => {
-                setNotice('');
-                handleSave(null);
-              }}
+              loading={savingNotice}
+              onPress={() => handleSaveNotice(null)}
               style={{ flex: 1 }}
             />
           ) : null}
         </View>
       </AppCard>
 
-      <AccountView context={context} onSignOut={onSignOut} />
+      <AccountView context={context} onSignOut={onSignOut} embedded />
 
       <TimezonePickerModal
         visible={tzPickerOpen}

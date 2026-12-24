@@ -1,8 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, UserCheck, UserPlus, UserX, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  KeyRound,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+  UserX,
+  X,
+} from 'lucide-react';
 import { AppLoader } from '@/src/components/ui/loader';
 import {
   createEmployee,
+  deleteEmployee,
   fetchCompanyEmployees,
   resetUserCode,
   setEmployeeActive,
@@ -16,16 +29,104 @@ import { CodeCardModal } from '@/src/components/ui/code-card-modal';
 import { useToast } from '@/src/components/ui/toast';
 import type { CodeCardPayload, Company, Profile } from '@/src/types/domain';
 
+type StatusFilter = 'active' | 'inactive' | 'all';
+
+function ConfirmActionModal({
+  open,
+  title,
+  description,
+  confirmLabel,
+  danger,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, busy, onClose]);
+
+  if (!open || typeof document === 'undefined') return null;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1B1F]/65 backdrop-blur-xs p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="emp-confirm-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="w-full max-w-md rounded-[16px] border border-[var(--border-line)] bg-[var(--bg-card)] p-5 shadow-xl space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <h3
+            id="emp-confirm-title"
+            className="font-display text-lg font-semibold text-[var(--text-ink)]"
+          >
+            {title}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label="Close dialog"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="text-sm text-[var(--text-muted)] leading-relaxed">{description}</p>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant={danger ? 'danger' : 'primary'}
+            size="sm"
+            loading={busy}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 function EmployeeRow({
   employee,
   companyName,
   onSaved,
   onShowCode,
+  onRequestDeactivate,
+  onRequestDelete,
 }: {
   employee: Profile;
   companyName: string;
   onSaved: () => Promise<void>;
   onShowCode: (payload: CodeCardPayload) => void;
+  onRequestDeactivate: (employee: Profile) => void;
+  onRequestDelete: (employee: Profile) => void;
 }) {
   const { pushToast } = useToast();
   const [fullName, setFullName] = useState(employee.full_name);
@@ -82,6 +183,7 @@ function EmployeeRow({
         code: res.code,
         companyName,
       });
+      pushToast({ tone: 'success', message: `Issued new code for ${employee.full_name}.` });
     } catch (err) {
       pushToast({
         tone: 'error',
@@ -92,19 +194,17 @@ function EmployeeRow({
     }
   };
 
-  const handleToggleActive = async () => {
+  const handleReactivate = async () => {
     setToggling(true);
     try {
       await setEmployeeActive({
         user_id: employee.id,
-        is_active: !employee.is_active,
+        is_active: true,
       });
       await onSaved();
       pushToast({
-        tone: 'info',
-        message: employee.is_active
-          ? `${employee.full_name} deactivated.`
-          : `${employee.full_name} reactivated.`,
+        tone: 'success',
+        message: `${employee.full_name} reactivated.`,
       });
     } catch (err) {
       pushToast({
@@ -119,10 +219,10 @@ function EmployeeRow({
   return (
     <li
       className={`p-4 sm:p-5 transition-opacity ${
-        employee.is_active ? '' : 'opacity-60 bg-[var(--bg-secondary)]/60'
+        employee.is_active ? '' : 'opacity-70 bg-[var(--bg-secondary)]/50'
       }`}
     >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label
@@ -156,7 +256,7 @@ function EmployeeRow({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0 lg:pt-5">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 xl:pt-5">
           <Button
             variant={dirty ? 'primary' : 'ghost'}
             size="sm"
@@ -164,8 +264,24 @@ function EmployeeRow({
             loading={saving}
             onClick={handleSave}
           >
+            <Save className="h-3.5 w-3.5" />
             Save
           </Button>
+          {dirty && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={saving}
+              onClick={() => {
+                setFullName(employee.full_name);
+                setEmail(employee.email);
+              }}
+              aria-label="Revert changes"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Revert
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -175,23 +291,35 @@ function EmployeeRow({
             <KeyRound className="h-3.5 w-3.5" />
             New code
           </Button>
+          {employee.is_active ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onRequestDeactivate(employee)}
+            >
+              <UserX className="h-3.5 w-3.5" />
+              Deactivate
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={toggling}
+              onClick={handleReactivate}
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              Reactivate
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
-            loading={toggling}
-            onClick={handleToggleActive}
+            onClick={() => onRequestDelete(employee)}
+            aria-label={`Delete ${employee.full_name}`}
+            className="text-[#C0392B] hover:text-[#9F2B1F]"
           >
-            {employee.is_active ? (
-              <>
-                <UserX className="h-3.5 w-3.5" />
-                Deactivate
-              </>
-            ) : (
-              <>
-                <UserCheck className="h-3.5 w-3.5" />
-                Reactivate
-              </>
-            )}
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete
           </Button>
         </div>
       </div>
@@ -210,7 +338,13 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<StatusFilter>('active');
+
   const [codeCard, setCodeCard] = useState<CodeCardPayload | null>(null);
+  const [pendingDeactivate, setPendingDeactivate] = useState<Profile | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Profile | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -228,6 +362,22 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
     load();
   }, [load]);
 
+  const activeCount = useMemo(() => employees.filter((e) => e.is_active).length, [employees]);
+  const inactiveCount = employees.length - activeCount;
+
+  const filteredEmployees = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return employees.filter((emp) => {
+      if (filter === 'active' && !emp.is_active) return false;
+      if (filter === 'inactive' && emp.is_active) return false;
+      if (q) {
+        const hay = `${emp.full_name} ${emp.email}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [employees, filter, search]);
+
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddError(null);
@@ -236,7 +386,9 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
       email: newEmail,
     });
     if (!parsed.success) {
-      setAddError(parsed.error.issues[0]?.message || 'Check the name and email.');
+      const msg = parsed.error.issues[0]?.message || 'Check the name and email.';
+      setAddError(msg);
+      pushToast({ tone: 'error', message: msg });
       return;
     }
 
@@ -253,14 +405,58 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
         code: res.code,
         companyName: company.name,
       });
+      pushToast({ tone: 'success', message: `Added ${parsed.data.full_name}.` });
     } catch (err) {
-      setAddError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Could not add employee. Check if the email is already used.'
-      );
+          : 'Could not add employee. Check if the email is already used.';
+      setAddError(msg);
+      pushToast({ tone: 'error', message: msg });
     } finally {
       setAdding(false);
+    }
+  };
+
+  const handleConfirmDeactivate = async () => {
+    if (!pendingDeactivate) return;
+    setConfirmBusy(true);
+    try {
+      await setEmployeeActive({
+        user_id: pendingDeactivate.id,
+        is_active: false,
+      });
+      const name = pendingDeactivate.full_name;
+      setPendingDeactivate(null);
+      await load();
+      pushToast({ tone: 'info', message: `${name} deactivated.` });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not deactivate employee.',
+      });
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
+    setConfirmBusy(true);
+    try {
+      await deleteEmployee(pendingDelete.id);
+      const name = pendingDelete.full_name;
+      setPendingDelete(null);
+      await load();
+      pushToast({ tone: 'success', message: `Deleted ${name}.` });
+    } catch (err) {
+      setPendingDelete(null);
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not delete employee.',
+      });
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -329,6 +525,59 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
         )}
       </Card>
 
+      {employees.length > 0 && (
+        <Card padding="md">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search employees by name or email..."
+                className="w-full min-h-[42px] rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-card)] pl-9 pr-9 text-sm text-[var(--text-ink)]"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-ink)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {(
+                [
+                  { key: 'active', label: `Active (${activeCount})` },
+                  { key: 'inactive', label: `Inactive (${inactiveCount})` },
+                  { key: 'all', label: `All (${employees.length})` },
+                ] as Array<{ key: StatusFilter; label: string }>
+              ).map((opt) => {
+                const active = filter === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setFilter(opt.key)}
+                    className={`min-h-[38px] rounded-[10px] border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[#E8A317] bg-[#E8A317] text-[#10303A]'
+                        : 'border-[var(--border-line)] bg-[var(--bg-secondary)] text-[var(--text-ink)] hover:bg-[var(--bg-card)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Card>
+      )}
+
       {loading ? (
         <div className="card-surface flex h-48 items-center justify-center">
           <AppLoader label="Loading staff directory..." />
@@ -346,6 +595,12 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
           title="No employees added yet"
           description="Use the form above to add your first team member and get their sign-in code."
         />
+      ) : filteredEmployees.length === 0 ? (
+        <EmptyState
+          icon={<Users className="h-6 w-6" />}
+          title="No matching employees"
+          description="Try clearing the search or switching the status filter."
+        />
       ) : (
         <Card padding="none" className="overflow-hidden">
           <div className="border-b border-[var(--border-line)] px-4 sm:px-5 py-4 flex items-center justify-between gap-2">
@@ -353,17 +608,19 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
               Staff directory
             </h2>
             <span className="text-xs text-[var(--text-muted)] tabular-nums">
-              {employees.filter((e) => e.is_active).length} active · {employees.length} total
+              {filteredEmployees.length} shown · {activeCount} active · {employees.length} total
             </span>
           </div>
           <ul className="divide-y divide-[var(--border-line)]">
-            {employees.map((emp) => (
+            {filteredEmployees.map((emp) => (
               <EmployeeRow
                 key={emp.id}
                 employee={emp}
                 companyName={company.name}
                 onSaved={load}
                 onShowCode={setCodeCard}
+                onRequestDeactivate={setPendingDeactivate}
+                onRequestDelete={setPendingDelete}
               />
             ))}
           </ul>
@@ -371,6 +628,39 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
       )}
 
       <CodeCardModal payload={codeCard} onClose={() => setCodeCard(null)} />
+
+      <ConfirmActionModal
+        open={Boolean(pendingDeactivate)}
+        title="Deactivate employee?"
+        description={
+          pendingDeactivate
+            ? `${pendingDeactivate.full_name} will immediately lose access to Store SOP. You can reactivate them anytime, and all past reports remain intact.`
+            : ''
+        }
+        confirmLabel="Deactivate"
+        busy={confirmBusy}
+        onConfirm={handleConfirmDeactivate}
+        onClose={() => {
+          if (!confirmBusy) setPendingDeactivate(null);
+        }}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(pendingDelete)}
+        title="Delete employee permanently?"
+        description={
+          pendingDelete
+            ? `Permanently delete ${pendingDelete.full_name} (${pendingDelete.email})? If they have completion history or server deletion is disabled, deactivate them instead to preserve reports.`
+            : ''
+        }
+        confirmLabel="Delete"
+        danger
+        busy={confirmBusy}
+        onConfirm={handleConfirmDelete}
+        onClose={() => {
+          if (!confirmBusy) setPendingDelete(null);
+        }}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Camera, FileText } from 'lucide-react';
 import { uploadCompletionPhoto } from '@/src/api/photos';
 import { Dialog } from '@/src/components/ui/dialog';
 import { Button } from '@/src/components/ui/button';
+import { parseMonthlySchedule } from '@/src/lib/time';
 import type { Task } from '@/src/types/domain';
 
 export function CompletionDialog({
@@ -80,7 +81,10 @@ export function CompletionDialog({
       open={!!task}
       onClose={onClose}
       title={`Complete: ${task.title}`}
-      description={task.instructions || 'Add the required details to mark this task done.'}
+      description={
+        parseMonthlySchedule(task.instructions).cleanInstructions ||
+        'Add the required details to mark this task done.'
+      }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {task.requires_photo && (

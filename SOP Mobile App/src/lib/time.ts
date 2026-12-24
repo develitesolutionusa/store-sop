@@ -302,13 +302,75 @@ export function formatDateTimeInTz(isoTimestamp: string, timezone: string): stri
   }
 }
 
+const MONTHLY_TAG_REGEX = /^\s*\[Monthly:\s*Day\s*(\d{1,2})\]\s*/i;
+
+export function parseMonthlySchedule(instructions?: string | null): {
+  monthlyDay: number | null;
+  cleanInstructions: string;
+} {
+  if (!instructions) {
+    return { monthlyDay: null, cleanInstructions: '' };
+  }
+  const match = instructions.match(MONTHLY_TAG_REGEX);
+  if (!match) {
+    return { monthlyDay: null, cleanInstructions: instructions };
+  }
+  const parsedDay = Number(match[1]);
+  if (!Number.isInteger(parsedDay) || parsedDay < 1 || parsedDay > 31) {
+    return { monthlyDay: null, cleanInstructions: instructions };
+  }
+  return {
+    monthlyDay: parsedDay,
+    cleanInstructions: instructions.slice(match[0].length),
+  };
+}
+
+export function applyMonthlySchedule(
+  cleanInstructions: string | null | undefined,
+  monthlyDay: number | null
+): string | null {
+  const cleaned = parseMonthlySchedule(cleanInstructions).cleanInstructions.trim();
+  if (monthlyDay !== null && Number.isInteger(monthlyDay) && monthlyDay >= 1 && monthlyDay <= 31) {
+    return cleaned ? `[Monthly: Day ${monthlyDay}] ${cleaned}` : `[Monthly: Day ${monthlyDay}]`;
+  }
+  return cleaned || null;
+}
+
+export function formatOrdinalDay(day: number): string {
+  const mod100 = day % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${day}th`;
+  switch (day % 10) {
+    case 1:
+      return `${day}st`;
+    case 2:
+      return `${day}nd`;
+    case 3:
+      return `${day}rd`;
+    default:
+      return `${day}th`;
+  }
+}
+
 export function isDue(
-  task: Pick<Task, 'days_of_week' | 'archived_on' | 'created_at'>,
+  task: Pick<Task, 'days_of_week' | 'archived_on' | 'created_at'> & {
+    instructions?: string | null;
+  },
   targetStoreDate: string,
   company: Pick<Company, 'timezone' | 'day_cutoff_hours'>
 ): boolean {
-  const weekday = weekdayForIsoDate(targetStoreDate);
-  if (!task.days_of_week.includes(weekday)) return false;
+  const { monthlyDay } = parseMonthlySchedule(task.instructions);
+  if (monthlyDay !== null) {
+    const [y, m, d] = targetStoreDate.split('-').map(Number);
+    if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+      return false;
+    }
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const effectiveDay = Math.min(monthlyDay, daysInMonth);
+    if (d !== effectiveDay) return false;
+  } else {
+    const weekday = weekdayForIsoDate(targetStoreDate);
+    if (!task.days_of_week.includes(weekday)) return false;
+  }
   if (task.archived_on !== null && targetStoreDate >= task.archived_on) return false;
   const createdStoreDate = storeDate(company, new Date(task.created_at));
   if (createdStoreDate > targetStoreDate) return false;
@@ -451,7 +513,9 @@ export function presetToDays(preset: Exclude<SchedulePreset, 'custom'>): number[
   return [0, 6];
 }
 
-export function formatDaysSummary(days: number[]): string {
+export function formatDaysSummary(days: number[], instructions?: string | null): string {
+  const { monthlyDay } = parseMonthlySchedule(instructions);
+  if (monthlyDay !== null) return `Monthly (${formatOrdinalDay(monthlyDay)})`;
   const preset = getSchedulePreset(days);
   if (preset === 'everyday') return 'Every day';
   if (preset === 'weekdays') return 'Weekdays';

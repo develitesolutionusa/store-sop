@@ -9,7 +9,6 @@ import {
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -19,6 +18,7 @@ import {
   View,
 } from 'react-native';
 import { AppLoader } from '../../components/ui/AppLoader';
+import { showToast } from '../../components/ui/AppToast';
 import {
   createCompany,
   fetchAllAdminProfiles,
@@ -272,8 +272,12 @@ export function CompaniesScreen() {
                       try {
                         await setCompanyStatus(c.id, isPaused ? 'active' : 'paused');
                         await load(false);
+                        showToast.info(
+                          isPaused ? 'Company resumed' : 'Company paused',
+                          c.name
+                        );
                       } catch (err) {
-                        Alert.alert('Error', err instanceof Error ? err.message : 'Update failed.');
+                        showToast.error('Error', err instanceof Error ? err.message : 'Update failed.');
                       } finally {
                         setBusyId(null);
                       }
@@ -295,7 +299,7 @@ export function CompaniesScreen() {
                     onPress={async () => {
                       const admin = adminMap.get(c.id);
                       if (!admin) {
-                        Alert.alert('Not found', 'Admin account not found for this company.');
+                        showToast.error('Not found', 'Admin account not found for this company.');
                         return;
                       }
                       setBusyId(c.id);
@@ -309,7 +313,7 @@ export function CompaniesScreen() {
                           companyName: c.name,
                         });
                       } catch (err) {
-                        Alert.alert('Error', err instanceof Error ? err.message : 'Could not reset code.');
+                        showToast.error('Error', err instanceof Error ? err.message : 'Could not reset code.');
                       } finally {
                         setBusyId(null);
                       }
@@ -336,12 +340,12 @@ export function CompaniesScreen() {
           try {
             await updateCompany(target.id, { timezone: nextTz });
             await load(false);
-            Alert.alert(
+            showToast.success(
               'Time zone updated',
               `${target.name} is now set to ${nextTz} (${formatTimezoneShort(nextTz)}).`
             );
           } catch (err) {
-            Alert.alert('Error', err instanceof Error ? err.message : 'Could not update time zone.');
+            showToast.error('Error', err instanceof Error ? err.message : 'Could not update time zone.');
           } finally {
             setBusyId(null);
           }
