@@ -15,7 +15,7 @@ import {
   formatTimestampInTz,
   formatTimezoneShort,
   isDue,
-  minutesLate,
+  secondsLate,
   parseMonthlySchedule,
   parseTimeToStoreMinutes,
   statusFor,
@@ -374,12 +374,10 @@ export function EmployeeTodayTab({
                         now,
                         useTimezoneForCompletion: useTzCalc,
                       });
-                      const lateMins = useTzCalc
-                        ? minutesLate(comp, {
-                            timezone: activeTz,
-                            dayCutoffHours: company.day_cutoff_hours,
-                          })
-                        : minutesLate(comp);
+                      const lateSecs = secondsLate(comp, {
+                        timezone: activeTz,
+                        dayCutoffHours: company.day_cutoff_hours,
+                      });
                       const canUndo =
                         comp !== null &&
                         canUndoCompletion(
@@ -403,7 +401,7 @@ export function EmployeeTodayTab({
                                 <span className="text-xs font-semibold text-[var(--text-muted)] tabular-nums">
                                   {formatScheduledTime(task.scheduled_time)}
                                 </span>
-                                <StatusPill status={status} minutesLateCount={lateMins} />
+                                <StatusPill status={status} secondsLateCount={lateSecs} />
                                 {task.requires_photo && !comp && (
                                   <span className="text-xs text-[var(--text-muted)]">
                                     Photo required

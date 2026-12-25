@@ -17,6 +17,7 @@ import { AdminSettingsTab } from '@/src/features/admin/settings-tab';
 import { AdminAuditTab } from '@/src/features/admin/audit-tab';
 import { updateCompanySettings } from '@/src/api/reports';
 import { useBoard } from '@/src/hooks/useBoard';
+import { useTaskAlerts } from '@/src/hooks/useTaskAlerts';
 import { useToast } from '@/src/components/ui/toast';
 import { formatTimezoneShort } from '@/src/lib/time';
 import type { TabItem } from '@/src/components/ui/tabs';
@@ -62,6 +63,13 @@ export function AdminApp({
 }) {
   const company = context.company!;
   const board = useBoard(company, { includeInactiveChecklists: true });
+  const taskAlerts = useTaskAlerts({
+    company,
+    storeDate: board.storeDate,
+    checklists: board.checklists,
+    tasks: board.tasks,
+    completions: board.completions,
+  });
   const { pushToast } = useToast();
 
   const handleAccountTimezoneChange = async (nextTimezone: string) => {
@@ -95,6 +103,7 @@ export function AdminApp({
       onTabChange={onTabChange}
       isOnline={isOnline}
       realtimeStatus={board.realtimeStatus}
+      taskAlerts={taskAlerts}
       onSignOut={onSignOut}
     >
       {activeTab === 'dashboard' && (

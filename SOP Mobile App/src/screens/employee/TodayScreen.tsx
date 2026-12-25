@@ -25,7 +25,7 @@ import {
   formatTimestampInTz,
   formatTimezoneShort,
   isDue,
-  minutesLate,
+  secondsLate,
   parseMonthlySchedule,
   parseTimeToStoreMinutes,
   statusFor,
@@ -277,12 +277,10 @@ export function TodayScreen({
                   now,
                   useTimezoneForCompletion: useTzCalc,
                 });
-                const lateMins = useTzCalc
-                  ? minutesLate(comp, {
-                      timezone: activeTz,
-                      dayCutoffHours: company.day_cutoff_hours,
-                    })
-                  : minutesLate(comp);
+                const lateSecs = secondsLate(comp, {
+                  timezone: activeTz,
+                  dayCutoffHours: company.day_cutoff_hours,
+                });
                 const isDone = Boolean(comp);
                 const allowUndo =
                   comp && canUndoCompletion(comp, userId, 'employee', company.undo_minutes, now);
@@ -300,7 +298,7 @@ export function TodayScreen({
                         <Text style={[styles.time, { color: colors.muted }]}>
                           {formatScheduledTime(task.scheduled_time)}
                         </Text>
-                        <StatusBadge status={status} minutesLateCount={lateMins} />
+                        <StatusBadge status={status} secondsLateCount={lateSecs} />
                       </View>
                       <Text
                         style={[

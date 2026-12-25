@@ -429,6 +429,53 @@ export function minutesLate(
   return Math.max(0, completion.minutes_after_scheduled ?? 0);
 }
 
+export function secondsLate(
+  completion:
+    | Pick<TaskCompletion, 'minutes_after_scheduled'>
+    | (Pick<TaskCompletion, 'completed_at' | 'store_date' | 'scheduled_time_snapshot'> &
+        Partial<Pick<TaskCompletion, 'minutes_after_scheduled'>>)
+    | null
+    | undefined,
+  options?: { timezone?: string; dayCutoffHours?: number }
+): number {
+  if (!completion) return 0;
+  if (
+    options?.timezone &&
+    'completed_at' in completion &&
+    completion.completed_at &&
+    completion.store_date &&
+    completion.scheduled_time_snapshot
+  ) {
+    const safeTz = isValidTimezone(options.timezone) ? options.timezone : 'America/Chicago';
+    const parts = getZonedParts(new Date(completion.completed_at), safeTz);
+    const [sy, sm, sd] = completion.store_date.split('-').map(Number);
+    if (Number.isFinite(sy) && Number.isFinite(sm) && Number.isFinite(sd)) {
+      const storeUtcMidnight = Date.UTC(sy, sm - 1, sd);
+      const localUtcMidnight = Date.UTC(parts.year, parts.month - 1, parts.day);
+      const diffDays = Math.round((localUtcMidnight - storeUtcMidnight) / 86_400_000);
+      const completedSecs =
+        diffDays * 86_400 + parts.hour * 3600 + parts.minute * 60 + parts.second;
+      const [hStr = '0', mStr = '0', sStr = '0'] = completion.scheduled_time_snapshot.split(':');
+      const h = Number(hStr);
+      const m = Number(mStr);
+      const s = Number(sStr) || 0;
+      const cutoff = options.dayCutoffHours ?? 4;
+      const adjustedHour = h < cutoff ? h + 24 : h;
+      const scheduledSecs = adjustedHour * 3600 + m * 60 + s;
+      return Math.max(0, completedSecs - scheduledSecs);
+    }
+  }
+  return Math.max(0, (completion.minutes_after_scheduled ?? 0) * 60);
+}
+
+export function formatLateDuration(totalSeconds: number): string {
+  const safe = Number.isFinite(totalSeconds) ? Math.max(0, Math.floor(totalSeconds)) : 0;
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return `${hours}h ${pad2(mins)}m ${pad2(secs)}s`;
+}
+
 export function statusFor(params: {
   scheduledTime: string;
   targetStoreDate: string;

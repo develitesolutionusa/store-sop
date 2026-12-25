@@ -1,11 +1,12 @@
 import React from 'react';
-import { LogOut, WifiOff, RefreshCw } from 'lucide-react';
+import { Bell, BellOff, LogOut, WifiOff, RefreshCw } from 'lucide-react';
 import { LogoMark } from '@/src/components/ui/logo-mark';
 import { SegmentedTabs, type TabItem } from '@/src/components/ui/tabs';
 import { PWAInstallButton } from '@/src/components/ui/pwa-install-button';
 import { Button } from '@/src/components/ui/button';
 import { formatTimezoneShort, storeNow } from '@/src/lib/time';
 import type { RealtimeStatus } from '@/src/hooks/useBoard';
+import type { TaskAlertsController } from '@/src/hooks/useTaskAlerts';
 import type { UserContext } from '@/src/types/domain';
 
 interface AppShellProps<T extends string> {
@@ -17,6 +18,7 @@ interface AppShellProps<T extends string> {
   isOnline: boolean;
   realtimeStatus?: RealtimeStatus;
   displayTimezone?: string;
+  taskAlerts?: TaskAlertsController;
   onSignOut: () => void;
   children: React.ReactNode;
 }
@@ -30,6 +32,7 @@ export function AppShell<T extends string>({
   isOnline,
   realtimeStatus,
   displayTimezone,
+  taskAlerts,
   onSignOut,
   children,
 }: AppShellProps<T>) {
@@ -88,6 +91,27 @@ export function AppShell<T extends string>({
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton />
+
+            {taskAlerts && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={taskAlerts.toggleMuted}
+                aria-label={taskAlerts.muted ? 'Unmute task ringtone alerts' : 'Mute task ringtone alerts'}
+                title={
+                  taskAlerts.muted
+                    ? 'Task alerts muted — click to enable ringtone (15 min before & due)'
+                    : 'Task alerts ON — rings 15 min before & when due'
+                }
+                className={`px-2.5 ${taskAlerts.muted ? 'text-[var(--text-muted)]' : 'text-[#E8A317]'}`}
+              >
+                {taskAlerts.muted ? (
+                  <BellOff className="h-4 w-4" />
+                ) : (
+                  <Bell className="h-4 w-4" />
+                )}
+              </Button>
+            )}
 
             <div className="hidden lg:flex items-center gap-2 rounded-[12px] border border-[var(--border-line)] bg-[var(--bg-secondary)] px-3 py-1.5 min-h-[44px]">
               <span className="text-xs font-medium text-[var(--text-ink)] max-w-[160px] truncate">

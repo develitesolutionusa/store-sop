@@ -6,7 +6,7 @@ import {
   formatTimestampInTz,
   formatTimezoneShort,
   minutesAfterScheduledInTz,
-  minutesLate,
+  secondsLate,
 } from '@/src/lib/time';
 import { Card } from '@/src/components/ui/card';
 import { StatusPill } from '@/src/components/ui/status-badge';
@@ -137,14 +137,10 @@ export function MyWorkTab({
                   )}
                   <StatusPill
                     status={status}
-                    minutesLateCount={
-                      activeTz !== company.timezone
-                        ? minutesLate(item, {
-                            timezone: activeTz,
-                            dayCutoffHours: company.day_cutoff_hours,
-                          })
-                        : minutesLate(item)
-                    }
+                    secondsLateCount={secondsLate(item, {
+                      timezone: activeTz,
+                      dayCutoffHours: company.day_cutoff_hours,
+                    })}
                   />
                 </div>
               </li>

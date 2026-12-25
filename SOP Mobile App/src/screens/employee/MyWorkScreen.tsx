@@ -19,7 +19,7 @@ import {
   formatTimestampInTz,
   formatTimezoneShort,
   minutesAfterScheduledInTz,
-  minutesLate,
+  secondsLate,
 } from '../../lib/time';
 import type { Company, TaskCompletion } from '../../types/domain';
 
@@ -107,12 +107,10 @@ export function MyWorkScreen({
               ? minutesAfterScheduledInTz(item, activeTz, company.day_cutoff_hours)
               : item.minutes_after_scheduled;
             const status = minsAfter > company.grace_minutes ? 'late' : 'on_time';
-            const lateMins = useTzCalc
-              ? minutesLate(item, {
-                  timezone: activeTz,
-                  dayCutoffHours: company.day_cutoff_hours,
-                })
-              : minutesLate(item);
+            const lateSecs = secondsLate(item, {
+              timezone: activeTz,
+              dayCutoffHours: company.day_cutoff_hours,
+            });
             return (
               <View
                 key={item.id}
@@ -131,7 +129,7 @@ export function MyWorkScreen({
                   ) : null}
                 </View>
                 <View style={styles.right}>
-                  <StatusBadge status={status} minutesLateCount={lateMins} />
+                  <StatusBadge status={status} secondsLateCount={lateSecs} />
                   {item.photo_path ? (
                     <AppButton
                       label="Photo"

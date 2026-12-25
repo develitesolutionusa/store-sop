@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { CheckSquare, History, User } from 'lucide-react-native';
+import { Bell, BellOff, CheckSquare, History, User } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
+import { Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AccountView } from '../../components/AccountView';
 import { useBoard } from '../../hooks/useBoard';
+import { useTaskAlerts } from '../../hooks/useTaskAlerts';
 import { useTheme } from '../../hooks/useTheme';
 import { isValidTimezone, storeNow } from '../../lib/time';
 import type { UserContext } from '../../types/domain';
@@ -25,6 +27,13 @@ export function EmployeeTabs({
   const bottomPad = Math.max(insets.bottom, 8);
   const company = context.company!;
   const board = useBoard(company);
+  const taskAlerts = useTaskAlerts({
+    company,
+    storeDate: board.storeDate,
+    checklists: board.checklists,
+    tasks: board.tasks,
+    completions: board.completions,
+  });
   const storageKey = `store-sop-emp-tz-${context.user_id}`;
   const [displayTimezone, setDisplayTimezone] = useState(company.timezone);
 
@@ -71,6 +80,23 @@ export function EmployeeTabs({
         options={{
           title: 'Today',
           headerTitle: `${company.name} · ${dateLabel}`,
+          headerRight: () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                taskAlerts.muted ? 'Unmute task ringtone alerts' : 'Mute task ringtone alerts'
+              }
+              onPress={taskAlerts.toggleMuted}
+              hitSlop={8}
+              style={{ marginRight: 16, padding: 4 }}
+            >
+              {taskAlerts.muted ? (
+                <BellOff color={colors.muted} size={20} />
+              ) : (
+                <Bell color={colors.saffron} size={20} />
+              )}
+            </Pressable>
+          ),
           tabBarIcon: ({ color, size }) => <CheckSquare color={color} size={size} />,
         }}
       >

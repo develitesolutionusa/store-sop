@@ -1,3 +1,4 @@
+import { formatLateDuration } from '@/src/lib/time';
 import type { TaskStatus } from '@/src/types/domain';
 
 export function StatusIconCircle({ status }: { status: TaskStatus }) {
@@ -57,9 +58,11 @@ export function StatusIconCircle({ status }: { status: TaskStatus }) {
 export function StatusPill({
   status,
   minutesLateCount,
+  secondsLateCount,
 }: {
   status: TaskStatus;
   minutesLateCount?: number;
+  secondsLateCount?: number;
 }) {
   if (status === 'on_time') {
     return (
@@ -73,14 +76,17 @@ export function StatusPill({
   }
 
   if (status === 'late') {
-    const mins = Math.max(1, minutesLateCount ?? 1);
+    const totalSecs =
+      secondsLateCount !== undefined
+        ? Math.max(0, secondsLateCount)
+        : Math.max(0, (minutesLateCount ?? 0) * 60);
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D9822B]/14 px-2.5 py-1 text-xs font-medium text-[#B36416] dark:bg-[#E6933E]/22 dark:text-[#F5B06C] whitespace-nowrap shrink-0 tabular-nums">
         <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <polyline points="12 7 12 12 15.5 14" />
         </svg>
-        Late by {mins} min
+        Late by {formatLateDuration(totalSecs)}
       </span>
     );
   }

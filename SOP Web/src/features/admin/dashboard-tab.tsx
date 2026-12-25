@@ -9,7 +9,7 @@ import {
   formatTimestampInTz,
   formatTimezoneShort,
   isDue,
-  minutesLate,
+  secondsLate,
   parseTimeToStoreMinutes,
   shiftIsoDate,
   statusFor,
@@ -322,7 +322,10 @@ export function AdminDashboardTab({
                               </span>
                               <StatusPill
                                 status={status}
-                                minutesLateCount={minutesLate(comp)}
+                                secondsLateCount={secondsLate(comp, {
+                                  timezone: company.timezone,
+                                  dayCutoffHours: company.day_cutoff_hours,
+                                })}
                               />
                             </div>
                             <p className="mt-0.5 text-sm font-medium text-[var(--text-ink)]">

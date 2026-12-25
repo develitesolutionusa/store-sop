@@ -1,5 +1,7 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
+  Bell,
+  BellOff,
   FileBarChart2,
   LayoutDashboard,
   ListChecks,
@@ -7,8 +9,10 @@ import {
   Users,
 } from 'lucide-react-native';
 import React from 'react';
+import { Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBoard } from '../../hooks/useBoard';
+import { useTaskAlerts } from '../../hooks/useTaskAlerts';
 import { useTheme } from '../../hooks/useTheme';
 import type { UserContext } from '../../types/domain';
 import { AdminMoreScreen } from './AdminMoreScreen';
@@ -33,6 +37,13 @@ export function AdminTabs({
   const bottomPad = Math.max(insets.bottom, 8);
   const company = context.company!;
   const board = useBoard(company, { includeInactiveChecklists: true });
+  const taskAlerts = useTaskAlerts({
+    company,
+    storeDate: board.storeDate,
+    checklists: board.checklists,
+    tasks: board.tasks,
+    completions: board.completions,
+  });
 
   return (
     <Tab.Navigator
@@ -58,6 +69,23 @@ export function AdminTabs({
         options={{
           title: 'Dashboard',
           headerTitle: `${company.name} · Today`,
+          headerRight: () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                taskAlerts.muted ? 'Unmute task ringtone alerts' : 'Mute task ringtone alerts'
+              }
+              onPress={taskAlerts.toggleMuted}
+              hitSlop={8}
+              style={{ marginRight: 16, padding: 4 }}
+            >
+              {taskAlerts.muted ? (
+                <BellOff color={colors.muted} size={20} />
+              ) : (
+                <Bell color={colors.saffron} size={20} />
+              )}
+            </Pressable>
+          ),
           tabBarIcon: ({ color, size }) => <LayoutDashboard color={color} size={size} />,
         }}
       >

@@ -24,7 +24,7 @@ import {
   formatTimestampInTz,
   formatTimezoneShort,
   isDue,
-  minutesLate,
+  secondsLate,
   parseTimeToStoreMinutes,
   statusFor,
 } from '../../lib/time';
@@ -216,7 +216,13 @@ export function DashboardScreen({
                       <Text style={[styles.time, { color: colors.muted }]}>
                         {formatScheduledTime(t.scheduled_time)}
                       </Text>
-                      <StatusBadge status={status} minutesLateCount={minutesLate(comp)} />
+                      <StatusBadge
+                        status={status}
+                        secondsLateCount={secondsLate(comp, {
+                          timezone: company.timezone,
+                          dayCutoffHours: company.day_cutoff_hours,
+                        })}
+                      />
                     </View>
                     <Text style={[styles.title, { color: colors.ink }]}>{t.title}</Text>
                     <Text style={[styles.sub, { color: colors.muted }]}>
@@ -282,7 +288,7 @@ const styles = StyleSheet.create({
   },
   countText: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
   row: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
   time: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   title: { fontSize: 14, fontWeight: '600' },
   sub: { fontSize: 12, marginTop: 2 },

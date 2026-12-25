@@ -1,15 +1,18 @@
 import {
   Calendar,
   Camera,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
-  FileSpreadsheet,
-  FileText,
+  Filter,
+  Users,
+  X,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,6 +21,7 @@ import {
   View,
 } from 'react-native';
 import { fetchBoardData } from '../../api/board';
+import { fetchCompanyEmployees } from '../../api/employees';
 import { fetchCompletionsRange } from '../../api/reports';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
@@ -26,9 +30,11 @@ import { showToast } from '../../components/ui/AppToast';
 import { CalendarModal } from '../../components/ui/CalendarModal';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PhotoPreviewModal } from '../../components/ui/PhotoPreviewModal';
+import { ProgressBar } from '../../components/ui/ProgressBar';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { TimezoneBanner } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
+import { buildEmployeeSummaries } from '../../lib/employee-summary';
 import {
   shareCsvReport,
   shareExcelReport,
@@ -42,15 +48,49 @@ import {
   formatTimestampInTz,
   formatTimezoneShort,
   isDue,
-  minutesLate,
+  secondsLate,
   parseTimeToStoreMinutes,
   shiftIsoDate,
   statusFor,
 } from '../../lib/time';
 import { RADIUS } from '../../theme/tokens';
-import type { Checklist, Company, Task, TaskCompletion } from '../../types/domain';
+import type {
+  Checklist,
+  Company,
+  Profile,
+  Task,
+  TaskCompletion,
+  TaskStatus,
+} from '../../types/domain';
 
 type CalendarTarget = 'daily' | 'from' | 'to' | null;
+type ExportFormat = 'csv' | 'excel' | 'pdf';
+type PickerTarget = 'employee' | 'checklist' | 'status' | 'format' | null;
+
+interface PickerOption {
+  value: string;
+  label: string;
+}
+
+interface ExportCandidateRow {
+  checklistId: string;
+  completedBy: string | null;
+  exportRow: ReportExportRow;
+}
+
+const STATUS_OPTIONS: PickerOption[] = [
+  { value: 'all', label: 'All Statuses' },
+  { value: 'on_time', label: 'On Time' },
+  { value: 'late', label: 'Late' },
+  { value: 'missed', label: 'Missed' },
+  { value: 'pending', label: 'Pending' },
+];
+
+const FORMAT_OPTIONS: PickerOption[] = [
+  { value: 'csv', label: 'CSV' },
+  { value: 'excel', label: 'Excel' },
+  { value: 'pdf', label: 'PDF' },
+];
 
 function diffDaysInclusive(fromDate: string, toDate: string): number {
   const [y1, m1, d1] = fromDate.split('-').map(Number);
@@ -67,7 +107,7 @@ function buildRowsForDate(params: {
   tasks: Task[];
   completions: TaskCompletion[];
   now: Date;
-}): ReportExportRow[] {
+}): ExportCandidateRow[] {
   const { date, company, checklists, tasks, completions, now } = params;
   const checklistMap = new Map<string, Checklist>();
   for (const c of checklists) checklistMap.set(c.id, c);
@@ -82,7 +122,7 @@ function buildRowsForDate(params: {
     }
   }
 
-  const rows: Array<{ scheduledTime: string; exportRow: ReportExportRow }> = [];
+  const rows: Array<{ scheduledTime: string; candidate: ExportCandidateRow }> = [];
   const seenTaskIds = new Set<string>();
 
   for (const comp of compByTask.values()) {
@@ -98,17 +138,21 @@ function buildRowsForDate(params: {
     });
     rows.push({
       scheduledTime: comp.scheduled_time_snapshot,
-      exportRow: {
-        date,
-        checklist: checklist?.name || 'Checklist',
-        task: comp.task_title_snapshot,
-        scheduled: formatScheduledTime(comp.scheduled_time_snapshot),
-        status,
-        doneBy: comp.completed_by_name_snapshot || '',
-        doneAt: formatTimestampInTz(comp.completed_at, company.timezone),
-        minutesAfter: comp.minutes_after_scheduled,
-        note: comp.note || '',
-        hasPhoto: Boolean(comp.photo_path),
+      candidate: {
+        checklistId: checklist?.id || 'other',
+        completedBy: comp.completed_by,
+        exportRow: {
+          date,
+          checklist: checklist?.name || 'Checklist',
+          task: comp.task_title_snapshot,
+          scheduled: formatScheduledTime(comp.scheduled_time_snapshot),
+          status,
+          doneBy: comp.completed_by_name_snapshot || '',
+          doneAt: formatTimestampInTz(comp.completed_at, company.timezone),
+          minutesAfter: comp.minutes_after_scheduled,
+          note: comp.note || '',
+          hasPhoto: Boolean(comp.photo_path),
+        },
       },
     });
   }
@@ -128,17 +172,21 @@ function buildRowsForDate(params: {
     });
     rows.push({
       scheduledTime: task.scheduled_time,
-      exportRow: {
-        date,
-        checklist: checklist.name,
-        task: task.title,
-        scheduled: formatScheduledTime(task.scheduled_time),
-        status,
-        doneBy: '',
-        doneAt: '',
-        minutesAfter: '',
-        note: '',
-        hasPhoto: false,
+      candidate: {
+        checklistId: checklist.id,
+        completedBy: null,
+        exportRow: {
+          date,
+          checklist: checklist.name,
+          task: task.title,
+          scheduled: formatScheduledTime(task.scheduled_time),
+          status,
+          doneBy: '',
+          doneAt: '',
+          minutesAfter: '',
+          note: '',
+          hasPhoto: false,
+        },
       },
     });
   }
@@ -148,7 +196,7 @@ function buildRowsForDate(params: {
       parseTimeToStoreMinutes(a.scheduledTime, company.day_cutoff_hours) -
       parseTimeToStoreMinutes(b.scheduledTime, company.day_cutoff_hours)
   );
-  return rows.map((r) => r.exportRow);
+  return rows.map((r) => r.candidate);
 }
 
 export function ReportsScreen({
@@ -172,11 +220,22 @@ export function ReportsScreen({
 
   // Calendar & export range state
   const [calendarTarget, setCalendarTarget] = useState<CalendarTarget>(null);
+  const [pickerTarget, setPickerTarget] = useState<PickerTarget>(null);
   const [fromDate, setFromDate] = useState(() => shiftIsoDate(todayStoreDate, -6));
   const [toDate, setToDate] = useState(todayStoreDate);
   const [exportMode, setExportMode] = useState<ExportMode>('download');
-  const [exporting, setExporting] = useState<'csv' | 'excel' | 'pdf' | null>(null);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('pdf');
+  const [filterEmployeeId, setFilterEmployeeId] = useState<string>('all');
+  const [filterChecklistId, setFilterChecklistId] = useState<string>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | TaskStatus>('all');
+  const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const prevTodayRef = useRef(todayStoreDate);
+
+  // Employee-wise summary state
+  const [employees, setEmployees] = useState<Profile[]>([]);
+  const [rangeCompletions, setRangeCompletions] = useState<TaskCompletion[]>([]);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
 
   useEffect(() => {
     const prevToday = prevTodayRef.current;
@@ -212,7 +271,202 @@ export function ReportsScreen({
     load(false);
   }, [load]);
 
-  const buildRangeExportRows = async (): Promise<ReportExportRow[] | null> => {
+  const rangeValidationError = useMemo(() => {
+    if (!fromDate || !toDate) return 'Choose both From and To dates.';
+    if (fromDate > toDate) return 'From date must be on or before To date.';
+    if (toDate > todayStoreDate) return 'Future dates cannot be included.';
+    if (diffDaysInclusive(fromDate, toDate) > 62) {
+      return 'Range cannot exceed 62 days. Select a shorter range.';
+    }
+    return null;
+  }, [fromDate, toDate, todayStoreDate]);
+
+  const loadSummary = useCallback(async () => {
+    if (rangeValidationError) {
+      setSummaryLoading(false);
+      setSummaryError(null);
+      return;
+    }
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const [emps, comps] = await Promise.all([
+        fetchCompanyEmployees(company.id),
+        fetchCompletionsRange(company.id, fromDate, toDate),
+      ]);
+      setEmployees(emps);
+      setRangeCompletions(comps);
+    } catch (err) {
+      setSummaryError(
+        err instanceof Error ? err.message : 'Could not load employee summary.'
+      );
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [company.id, fromDate, toDate, rangeValidationError]);
+
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
+
+  const employeeSummaries = useMemo(
+    () =>
+      buildEmployeeSummaries({
+        employees,
+        completions: rangeCompletions,
+        graceMinutes: company.grace_minutes,
+      }),
+    [employees, rangeCompletions, company.grace_minutes]
+  );
+
+  const summaryTotalCheckoffs = useMemo(
+    () => employeeSummaries.reduce((sum, row) => sum + row.total, 0),
+    [employeeSummaries]
+  );
+
+  const handleRefreshAll = useCallback(async () => {
+    await Promise.all([load(true), loadSummary()]);
+  }, [load, loadSummary]);
+
+  const hasExportFilters =
+    filterEmployeeId !== 'all' || filterChecklistId !== 'all' || filterStatus !== 'all';
+
+  const resetExportFilters = () => {
+    setFilterEmployeeId('all');
+    setFilterChecklistId('all');
+    setFilterStatus('all');
+  };
+
+  const employeeFilterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const emp of employees) {
+      map.set(emp.id, emp.full_name);
+    }
+    for (const c of rangeCompletions) {
+      if (!map.has(c.completed_by) && c.completed_by_name_snapshot) {
+        map.set(c.completed_by, c.completed_by_name_snapshot);
+      }
+    }
+    return [...map.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [employees, rangeCompletions]);
+
+  const collectRangeRows = useCallback(
+    (
+      rangeFrom: string,
+      rangeTo: string,
+      boardChecklists: Checklist[],
+      boardTasks: Task[],
+      comps: TaskCompletion[]
+    ): ExportCandidateRow[] => {
+      const totalDays = diffDaysInclusive(rangeFrom, rangeTo);
+      const out: ExportCandidateRow[] = [];
+      for (let i = 0; i < totalDays; i++) {
+        const dateStr = shiftIsoDate(rangeFrom, i);
+        const dayComps = comps.filter((c) => c.store_date === dateStr);
+        out.push(
+          ...buildRowsForDate({
+            date: dateStr,
+            company,
+            checklists: boardChecklists,
+            tasks: boardTasks,
+            completions: dayComps,
+            now,
+          })
+        );
+      }
+      return out;
+    },
+    [company, now]
+  );
+
+  const applyExportFilters = useCallback(
+    (rows: ExportCandidateRow[]) =>
+      rows.filter((r) => {
+        if (filterChecklistId !== 'all' && r.checklistId !== filterChecklistId) {
+          return false;
+        }
+        if (filterStatus !== 'all' && r.exportRow.status !== filterStatus) {
+          return false;
+        }
+        if (filterEmployeeId !== 'all' && r.completedBy !== filterEmployeeId) {
+          return false;
+        }
+        return true;
+      }),
+    [filterChecklistId, filterStatus, filterEmployeeId]
+  );
+
+  const describeEmptyFilterMatch = useCallback(
+    (allRangeRows: ExportCandidateRow[]): string => {
+      if (!hasExportFilters) {
+        return 'No tasks were scheduled in the selected date range.';
+      }
+      const employeeRows =
+        filterEmployeeId !== 'all'
+          ? allRangeRows.filter((r) => r.completedBy === filterEmployeeId)
+          : allRangeRows;
+      const empStatusRows =
+        filterStatus !== 'all'
+          ? employeeRows.filter((r) => r.exportRow.status === filterStatus)
+          : employeeRows;
+      if (filterChecklistId !== 'all' && empStatusRows.length > 0) {
+        const otherChecklists = [...new Set(empStatusRows.map((r) => r.exportRow.checklist))];
+        return `0 matching rows here — found ${empStatusRows.length} in ${otherChecklists.join(', ')}.`;
+      }
+      if (filterStatus !== 'all' && employeeRows.length > 0) {
+        const labelFor = (s: TaskStatus) =>
+          s === 'on_time'
+            ? 'On Time'
+            : s === 'late'
+              ? 'Late'
+              : s === 'missed'
+                ? 'Missed'
+                : 'Pending';
+        const otherStatuses = [...new Set(employeeRows.map((r) => labelFor(r.exportRow.status)))];
+        return `0 matching rows here — found ${employeeRows.length} with status ${otherStatuses.join(', ')}.`;
+      }
+      return 'No rows match your current export filters.';
+    },
+    [hasExportFilters, filterEmployeeId, filterChecklistId, filterStatus]
+  );
+
+  const exportPreview = useMemo(() => {
+    if (rangeValidationError || summaryLoading || loading || summaryError) {
+      return null;
+    }
+    const allRangeRows = collectRangeRows(
+      fromDate,
+      toDate,
+      checklists,
+      tasks,
+      rangeCompletions
+    );
+    const matched = applyExportFilters(allRangeRows);
+    return {
+      count: matched.length,
+      emptyHint: matched.length === 0 ? describeEmptyFilterMatch(allRangeRows) : null,
+    };
+  }, [
+    rangeValidationError,
+    summaryLoading,
+    loading,
+    summaryError,
+    fromDate,
+    toDate,
+    checklists,
+    tasks,
+    rangeCompletions,
+    collectRangeRows,
+    applyExportFilters,
+    describeEmptyFilterMatch,
+  ]);
+
+  const buildRangeExportRows = async (): Promise<{
+    rows: ReportExportRow[];
+    emptyMessage: string;
+  } | null> => {
     if (fromDate > toDate) {
       showToast.error('Invalid dates', 'From date must be on or before To date.');
       return null;
@@ -227,35 +481,34 @@ export function ReportsScreen({
       return null;
     }
 
-    const [board, rangeCompletions] = await Promise.all([
+    const [board, comps] = await Promise.all([
       fetchBoardData(company.id, todayStoreDate, true),
       fetchCompletionsRange(company.id, fromDate, toDate),
     ]);
 
-    const allRows: ReportExportRow[] = [];
-    for (let i = 0; i < totalDays; i++) {
-      const dateStr = shiftIsoDate(fromDate, i);
-      const dayComps = rangeCompletions.filter((c) => c.store_date === dateStr);
-      const dayRows = buildRowsForDate({
-        date: dateStr,
-        company,
-        checklists: board.checklists,
-        tasks: board.tasks,
-        completions: dayComps,
-        now,
-      });
-      allRows.push(...dayRows);
-    }
-    return allRows;
+    const allRangeRows = collectRangeRows(
+      fromDate,
+      toDate,
+      board.checklists,
+      board.tasks,
+      comps
+    );
+    const filtered = applyExportFilters(allRangeRows);
+    return {
+      rows: filtered.map((r) => r.exportRow),
+      emptyMessage: describeEmptyFilterMatch(allRangeRows),
+    };
   };
 
-  const handleExport = async (format: 'csv' | 'excel' | 'pdf') => {
+  const handleExport = async () => {
+    const format = exportFormat;
     setExporting(format);
     try {
-      const exportRows = await buildRangeExportRows();
-      if (!exportRows) return;
+      const resultData = await buildRangeExportRows();
+      if (!resultData) return;
+      const { rows: exportRows, emptyMessage } = resultData;
       if (exportRows.length === 0) {
-        showToast.info('No data', 'No tasks were scheduled in the selected date range.');
+        showToast.info('No data', emptyMessage);
         return;
       }
 
@@ -351,7 +604,7 @@ export function ReportsScreen({
       style={{ flex: 1, backgroundColor: colors.paper }}
       contentContainerStyle={styles.container}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.saffron} />
+        <RefreshControl refreshing={refreshing} onRefresh={handleRefreshAll} tintColor={colors.saffron} />
       }
     >
       <AppCard style={styles.dateBar}>
@@ -386,144 +639,412 @@ export function ReportsScreen({
 
       <TimezoneBanner timezone={company.timezone} now={now} />
 
-      <AppCard style={styles.exportCard}>
-        <View style={styles.exportHeader}>
-          <View>
-            <View style={styles.exportTitleRow}>
-              <Download size={16} color={colors.saffron} />
-              <Text style={[styles.heading, { color: colors.ink }]}>Export report</Text>
+      <AppCard padded={false}>
+        {/* 1. Export Report & Date Range */}
+        <View style={styles.exportSection}>
+          <View style={styles.exportHeader}>
+            <View style={styles.exportHeaderText}>
+              <Text style={[styles.heading, { color: colors.ink }]}>Export Report</Text>
+              <Text style={[styles.exportDesc, { color: colors.muted }]}>
+                Choose date range and export preferences.
+              </Text>
             </View>
-            <Text style={[styles.exportSub, { color: colors.muted }]}>Max 62 days</Text>
+            <View
+              style={[
+                styles.modeToggle,
+                { backgroundColor: colors.secondary, borderColor: colors.border },
+              ]}
+            >
+              {([
+                { key: 'download', label: 'Save' },
+                { key: 'share', label: 'Share' },
+              ] as const).map((opt) => {
+                const active = exportMode === opt.key;
+                return (
+                  <Pressable
+                    key={opt.key}
+                    onPress={() => setExportMode(opt.key)}
+                    style={[
+                      styles.modeBtn,
+                      active && { backgroundColor: colors.saffron },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.modeText,
+                        { color: active ? colors.saffronText : colors.ink },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
-          <View style={[styles.modeToggle, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
-            {([
-              { key: 'download', label: 'Save' },
-              { key: 'share', label: 'Share' },
-            ] as const).map((opt) => {
-              const active = exportMode === opt.key;
+
+          <View style={styles.presetRow}>
+            {[
+              { label: 'Today', days: 1 },
+              { label: '7 Days', days: 7 },
+              { label: '30 Days', days: 30 },
+            ].map((preset) => {
+              const expectedFrom =
+                preset.days <= 1
+                  ? todayStoreDate
+                  : shiftIsoDate(todayStoreDate, -(preset.days - 1));
+              const active = toDate === todayStoreDate && fromDate === expectedFrom;
               return (
                 <Pressable
-                  key={opt.key}
-                  onPress={() => setExportMode(opt.key)}
+                  key={preset.label}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => applyPreset(preset.days)}
                   style={[
-                    styles.modeBtn,
-                    active && { backgroundColor: colors.saffron },
+                    styles.presetBtn,
+                    {
+                      backgroundColor: active ? colors.saffron : colors.secondary,
+                      borderColor: active ? colors.saffron : colors.border,
+                    },
                   ]}
                 >
                   <Text
                     style={[
-                      styles.modeText,
+                      styles.presetText,
                       { color: active ? colors.saffronText : colors.ink },
                     ]}
                   >
-                    {opt.label}
+                    {preset.label}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
+
+          <View style={styles.rangeRow}>
+            <View style={styles.rangeField}>
+              <Text style={[styles.fieldLabel, { color: colors.muted }]}>From Date</Text>
+              <Pressable
+                accessibilityLabel="Choose From date"
+                onPress={() => setCalendarTarget('from')}
+                style={[
+                  styles.selectField,
+                  { backgroundColor: colors.paper, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.rangeValue, { color: colors.ink }]} numberOfLines={1}>
+                  {fromDate}
+                </Text>
+                <Calendar size={15} color={colors.muted} />
+              </Pressable>
+            </View>
+
+            <View style={styles.rangeField}>
+              <Text style={[styles.fieldLabel, { color: colors.muted }]}>To Date</Text>
+              <Pressable
+                accessibilityLabel="Choose To date"
+                onPress={() => setCalendarTarget('to')}
+                style={[
+                  styles.selectField,
+                  { backgroundColor: colors.paper, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.rangeValue, { color: colors.ink }]} numberOfLines={1}>
+                  {toDate}
+                </Text>
+                <Calendar size={15} color={colors.muted} />
+              </Pressable>
+            </View>
+          </View>
+
+          <Text style={[styles.exportHint, { color: colors.muted }]}>
+            Up to 62 days (past &amp; today only).
+          </Text>
         </View>
 
-        <View style={styles.presetRow}>
-          {[
-            { label: 'Today', days: 1 },
-            { label: '7 days', days: 7 },
-            { label: '30 days', days: 30 },
-          ].map((preset) => {
-            const expectedFrom =
-              preset.days <= 1
-                ? todayStoreDate
-                : shiftIsoDate(todayStoreDate, -(preset.days - 1));
-            const active = toDate === todayStoreDate && fromDate === expectedFrom;
-            return (
-              <Pressable
-                key={preset.label}
-                onPress={() => applyPreset(preset.days)}
+        {/* 2. Export Filters */}
+        <View
+          style={[
+            styles.exportSection,
+            { borderTopWidth: 1, borderTopColor: colors.border },
+          ]}
+        >
+          <View style={styles.filterHeader}>
+            <View style={styles.filterTitleRow}>
+              <Filter size={15} color={colors.saffron} />
+              <Text style={[styles.sectionTitle, { color: colors.ink }]}>
+                Export Filters
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={!hasExportFilters}
+              onPress={resetExportFilters}
+              style={[
+                styles.resetFilterBtn,
+                { opacity: hasExportFilters ? 1 : 0.45 },
+              ]}
+            >
+              <X size={14} color={hasExportFilters ? colors.saffron : colors.muted} />
+              <Text
                 style={[
-                  styles.presetBtn,
+                  styles.resetFilterText,
+                  { color: hasExportFilters ? colors.saffron : colors.muted },
+                ]}
+              >
+                Reset Filters
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.filterStack}>
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.fieldLabel, { color: colors.muted }]}>Employee</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Filter by employee"
+                onPress={() => setPickerTarget('employee')}
+                style={[
+                  styles.selectField,
+                  { backgroundColor: colors.paper, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.selectText, { color: colors.ink }]} numberOfLines={1}>
+                  {filterEmployeeId === 'all'
+                    ? 'All Employees'
+                    : employeeFilterOptions.find((e) => e.id === filterEmployeeId)?.name ||
+                      'All Employees'}
+                </Text>
+                <ChevronDown size={16} color={colors.muted} />
+              </Pressable>
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.fieldLabel, { color: colors.muted }]}>Checklist</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Filter by checklist"
+                onPress={() => setPickerTarget('checklist')}
+                style={[
+                  styles.selectField,
+                  { backgroundColor: colors.paper, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.selectText, { color: colors.ink }]} numberOfLines={1}>
+                  {filterChecklistId === 'all'
+                    ? 'All Checklists'
+                    : checklists.find((c) => c.id === filterChecklistId)?.name ||
+                      'All Checklists'}
+                </Text>
+                <ChevronDown size={16} color={colors.muted} />
+              </Pressable>
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.fieldLabel, { color: colors.muted }]}>Status</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Filter by status"
+                onPress={() => setPickerTarget('status')}
+                style={[
+                  styles.selectField,
+                  { backgroundColor: colors.paper, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.selectText, { color: colors.ink }]} numberOfLines={1}>
+                  {STATUS_OPTIONS.find((s) => s.value === filterStatus)?.label ||
+                    'All Statuses'}
+                </Text>
+                <ChevronDown size={16} color={colors.muted} />
+              </Pressable>
+            </View>
+          </View>
+        </View>
+
+        {/* 3. Export Options */}
+        <View
+          style={[
+            styles.exportSection,
+            { borderTopWidth: 1, borderTopColor: colors.border },
+          ]}
+        >
+          <View style={styles.optionsIntro}>
+            <Text style={[styles.sectionTitle, { color: colors.ink }]}>
+              Export Options
+            </Text>
+            <Text style={[styles.exportHint, { color: colors.muted }]}>
+              CSV &amp; Excel keep all languages; PDF uses standard Latin fonts.
+            </Text>
+            {exportPreview ? (
+              <Text
+                style={[
+                  styles.previewText,
                   {
-                    backgroundColor: active ? colors.saffron : colors.secondary,
-                    borderColor: active ? colors.saffron : colors.border,
+                    color:
+                      exportPreview.count === 0 ? colors.lateText : colors.successText,
                   },
                 ]}
               >
+                {exportPreview.count === 0
+                  ? exportPreview.emptyHint
+                  : `${exportPreview.count} row${exportPreview.count === 1 ? '' : 's'} ready to export`}
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.optionsRow}>
+            <View style={styles.formatCol}>
+              <Text style={[styles.fieldLabel, { color: colors.muted }]}>
+                Export Format
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Choose export format"
+                onPress={() => setPickerTarget('format')}
+                style={[
+                  styles.selectField,
+                  { backgroundColor: colors.paper, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.selectText, { color: colors.ink }]}>
+                  {FORMAT_OPTIONS.find((f) => f.value === exportFormat)?.label || 'PDF'}
+                </Text>
+                <ChevronDown size={16} color={colors.muted} />
+              </Pressable>
+            </View>
+
+            <View style={styles.exportActionCol}>
+              <AppButton
+                label="Export"
+                variant="primary"
+                loading={exporting !== null}
+                disabled={exporting !== null}
+                onPress={handleExport}
+                icon={<Download size={16} color={colors.saffronText} />}
+                style={{ minHeight: 44 }}
+              />
+            </View>
+          </View>
+        </View>
+      </AppCard>
+
+      <AppCard padded={false}>
+        <View style={[styles.header, { borderBottomColor: colors.border }]}>
+          <View style={styles.exportTitleRow}>
+            <Users size={16} color={colors.saffron} />
+            <Text style={[styles.heading, { color: colors.ink }]}>Employee summary</Text>
+          </View>
+          <Text style={[styles.count, { color: colors.muted }]}>
+            {!rangeValidationError && !summaryLoading && !summaryError
+              ? `${employeeSummaries.length} staff · ${summaryTotalCheckoffs}`
+              : `${fromDate}`}
+          </Text>
+        </View>
+        {rangeValidationError ? (
+          <View style={styles.summaryState}>
+            <Text style={[styles.sub, { color: colors.muted }]}>{rangeValidationError}</Text>
+          </View>
+        ) : summaryLoading ? (
+          <AppLoader label="Loading employee summary..." style={{ paddingVertical: 28 }} />
+        ) : summaryError ? (
+          <View style={styles.summaryState}>
+            <Text style={[styles.sub, { color: colors.missed }]}>{summaryError}</Text>
+            <AppButton
+              label="Retry"
+              variant="ghost"
+              size="sm"
+              onPress={loadSummary}
+              style={{ marginTop: 8, alignSelf: 'flex-start' }}
+            />
+          </View>
+        ) : employeeSummaries.length === 0 ? (
+          <View style={styles.summaryState}>
+            <Text style={[styles.sub, { color: colors.muted }]}>
+              No employees or check-offs found from {fromDate} to {toDate}.
+            </Text>
+          </View>
+        ) : (
+          employeeSummaries.map((emp, idx) => (
+            <View
+              key={emp.userId}
+              style={[
+                styles.summaryRow,
+                idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
+              ]}
+            >
+              <View style={styles.summaryTopRow}>
+                <View style={styles.summaryNameWrap}>
+                  <Text style={[styles.title, { color: colors.ink }]} numberOfLines={1}>
+                    {emp.name}
+                  </Text>
+                  {!emp.isActive ? (
+                    <Text
+                      style={[
+                        styles.inactiveTag,
+                        { color: colors.muted, backgroundColor: colors.secondary },
+                      ]}
+                    >
+                      Inactive
+                    </Text>
+                  ) : null}
+                </View>
                 <Text
                   style={[
-                    styles.presetText,
-                    { color: active ? colors.saffronText : colors.ink },
+                    styles.summaryPct,
+                    {
+                      color:
+                        emp.onTimePct === null
+                          ? colors.muted
+                          : emp.onTimePct >= 85
+                            ? colors.successText
+                            : colors.lateText,
+                    },
                   ]}
                 >
-                  {preset.label}
+                  {emp.onTimePct === null ? 'No activity' : `${emp.onTimePct}% on time`}
                 </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+              </View>
 
-        <View style={styles.rangeRow}>
-          <Pressable
-            accessibilityLabel="Choose From date"
-            onPress={() => setCalendarTarget('from')}
-            style={[
-              styles.rangeBtn,
-              { backgroundColor: colors.paper, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.rangeLabel, { color: colors.muted }]}>From</Text>
-            <View style={styles.rangeValueRow}>
-              <Calendar size={14} color={colors.saffron} />
-              <Text style={[styles.rangeValue, { color: colors.ink }]}>{fromDate}</Text>
+              <ProgressBar value={emp.onTime} total={emp.total} />
+
+              <View style={styles.summaryMetricsRow}>
+                <View style={styles.summaryMetric}>
+                  <Text style={[styles.summaryMetricLabel, { color: colors.muted }]}>Done</Text>
+                  <Text style={[styles.summaryMetricValue, { color: colors.ink }]}>{emp.total}</Text>
+                </View>
+                <View style={styles.summaryMetric}>
+                  <Text style={[styles.summaryMetricLabel, { color: colors.muted }]}>On time</Text>
+                  <Text style={[styles.summaryMetricValue, { color: colors.successText }]}>
+                    {emp.onTime}
+                  </Text>
+                </View>
+                <View style={styles.summaryMetric}>
+                  <Text style={[styles.summaryMetricLabel, { color: colors.muted }]}>Late</Text>
+                  <Text
+                    style={[
+                      styles.summaryMetricValue,
+                      { color: emp.late > 0 ? colors.lateText : colors.muted },
+                    ]}
+                  >
+                    {emp.late}
+                  </Text>
+                </View>
+                <View style={styles.summaryMetric}>
+                  <Text style={[styles.summaryMetricLabel, { color: colors.muted }]}>Days</Text>
+                  <Text style={[styles.summaryMetricValue, { color: colors.ink }]}>
+                    {emp.daysActive}
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={[styles.summaryFoot, { color: colors.muted }]}>
+                {emp.avgLateMinutes !== null ? `Avg late: ${emp.avgLateMinutes}m · ` : ''}
+                {emp.photos} photo{emp.photos === 1 ? '' : 's'} · {emp.notes} note
+                {emp.notes === 1 ? '' : 's'}
+              </Text>
             </View>
-          </Pressable>
-
-          <Pressable
-            accessibilityLabel="Choose To date"
-            onPress={() => setCalendarTarget('to')}
-            style={[
-              styles.rangeBtn,
-              { backgroundColor: colors.paper, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.rangeLabel, { color: colors.muted }]}>To</Text>
-            <View style={styles.rangeValueRow}>
-              <Calendar size={14} color={colors.saffron} />
-              <Text style={[styles.rangeValue, { color: colors.ink }]}>{toDate}</Text>
-            </View>
-          </Pressable>
-        </View>
-
-        <View style={styles.exportBtnsRow}>
-          <AppButton
-            label="CSV"
-            variant="ghost"
-            size="sm"
-            loading={exporting === 'csv'}
-            disabled={exporting !== null}
-            onPress={() => handleExport('csv')}
-            icon={<FileSpreadsheet size={14} color={colors.ink} />}
-            style={{ flex: 1 }}
-          />
-          <AppButton
-            label="Excel"
-            variant="ghost"
-            size="sm"
-            loading={exporting === 'excel'}
-            disabled={exporting !== null}
-            onPress={() => handleExport('excel')}
-            icon={<FileSpreadsheet size={14} color={colors.ink} />}
-            style={{ flex: 1 }}
-          />
-          <AppButton
-            label="PDF"
-            variant="primary"
-            size="sm"
-            loading={exporting === 'pdf'}
-            disabled={exporting !== null}
-            onPress={() => handleExport('pdf')}
-            icon={<FileText size={14} color={colors.saffronText} />}
-            style={{ flex: 1 }}
-          />
-        </View>
+          ))
+        )}
       </AppCard>
 
       {loading ? (
@@ -566,7 +1087,13 @@ export function ReportsScreen({
                     <Text style={[styles.time, { color: colors.muted }]}>
                       {formatScheduledTime(r.scheduledTime)}
                     </Text>
-                    <StatusBadge status={status} minutesLateCount={minutesLate(r.comp)} />
+                    <StatusBadge
+                      status={status}
+                      secondsLateCount={secondsLate(r.comp, {
+                        timezone: company.timezone,
+                        dayCutoffHours: company.day_cutoff_hours,
+                      })}
+                    />
                   </View>
                   <Text style={[styles.title, { color: colors.ink }]}>{r.title}</Text>
                   <Text style={[styles.sub, { color: colors.muted }]}>
@@ -614,6 +1141,108 @@ export function ReportsScreen({
         }}
       />
 
+      <Modal
+        visible={pickerTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickerTarget(null)}
+      >
+        <Pressable
+          style={styles.sheetBackdrop}
+          onPress={() => setPickerTarget(null)}
+        >
+          <Pressable
+            style={[
+              styles.sheetCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+            onPress={() => {}}
+          >
+            <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.sheetTitle, { color: colors.ink }]}>
+                {pickerTarget === 'employee'
+                  ? 'Select Employee'
+                  : pickerTarget === 'checklist'
+                    ? 'Select Checklist'
+                    : pickerTarget === 'status'
+                      ? 'Select Status'
+                      : 'Export Format'}
+              </Text>
+              <Pressable
+                accessibilityLabel="Close picker"
+                onPress={() => setPickerTarget(null)}
+                style={styles.sheetCloseBtn}
+              >
+                <X size={18} color={colors.muted} />
+              </Pressable>
+            </View>
+            <ScrollView style={styles.sheetList}>
+              {(pickerTarget === 'employee'
+                ? [
+                    { value: 'all', label: 'All Employees' },
+                    ...employeeFilterOptions.map((e) => ({ value: e.id, label: e.name })),
+                  ]
+                : pickerTarget === 'checklist'
+                  ? [
+                      { value: 'all', label: 'All Checklists' },
+                      ...checklists.map((c) => ({ value: c.id, label: c.name })),
+                    ]
+                  : pickerTarget === 'status'
+                    ? STATUS_OPTIONS
+                    : FORMAT_OPTIONS
+              ).map((opt) => {
+                const currentVal =
+                  pickerTarget === 'employee'
+                    ? filterEmployeeId
+                    : pickerTarget === 'checklist'
+                      ? filterChecklistId
+                      : pickerTarget === 'status'
+                        ? filterStatus
+                        : exportFormat;
+                const selected = currentVal === opt.value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => {
+                      if (pickerTarget === 'employee') {
+                        setFilterEmployeeId(opt.value);
+                      } else if (pickerTarget === 'checklist') {
+                        setFilterChecklistId(opt.value);
+                      } else if (pickerTarget === 'status') {
+                        setFilterStatus(opt.value as 'all' | TaskStatus);
+                      } else if (pickerTarget === 'format') {
+                        setExportFormat(opt.value as ExportFormat);
+                      }
+                      setPickerTarget(null);
+                    }}
+                    style={[
+                      styles.sheetOption,
+                      {
+                        borderBottomColor: colors.border,
+                        backgroundColor: selected ? colors.secondary : 'transparent',
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.sheetOptionText,
+                        {
+                          color: selected ? colors.saffron : colors.ink,
+                          fontWeight: selected ? '700' : '500',
+                        },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                    {selected ? <Check size={17} color={colors.saffron} /> : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       <PhotoPreviewModal
         photoPath={preview?.path ?? null}
         title={preview?.title}
@@ -650,34 +1279,48 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   dateText: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  exportCard: {
-    gap: 10,
+  exportSection: {
+    padding: 16,
+    gap: 12,
   },
   exportHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
+    gap: 10,
+  },
+  exportHeaderText: {
+    flex: 1,
+    minWidth: 0,
   },
   exportTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  exportSub: {
-    fontSize: 11,
-    fontWeight: '600',
+  exportDesc: {
+    fontSize: 12,
+    lineHeight: 17,
     marginTop: 2,
+  },
+  exportHint: {
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  sectionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   modeToggle: {
     flexDirection: 'row',
     borderWidth: 1,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     padding: 2,
   },
   modeBtn: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: RADIUS.sm,
+    borderRadius: 8,
   },
   modeText: {
     fontSize: 11,
@@ -689,46 +1332,143 @@ const styles = StyleSheet.create({
   },
   presetBtn: {
     flex: 1,
-    minHeight: 34,
-    borderRadius: RADIUS.md,
+    minHeight: 38,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   presetText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   rangeRow: {
     flexDirection: 'row',
     gap: 10,
   },
-  rangeBtn: {
+  rangeField: {
     flex: 1,
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 2,
+    gap: 5,
   },
-  rangeLabel: {
+  fieldGroup: {
+    gap: 5,
+  },
+  fieldLabel: {
     fontSize: 11,
     fontWeight: '600',
   },
-  rangeValueRow: {
+  selectField: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  selectText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '500',
   },
   rangeValue: {
+    flex: 1,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  exportBtnsRow: {
+  filterHeader: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
+  },
+  filterTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  resetFilterBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 4,
+  },
+  resetFilterText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  filterStack: {
+    gap: 10,
+  },
+  optionsIntro: {
+    gap: 3,
+  },
+  previewText: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     marginTop: 2,
+  },
+  optionsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
+  },
+  formatCol: {
+    flex: 1,
+    gap: 5,
+  },
+  exportActionCol: {
+    flex: 1,
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'flex-end',
+  },
+  sheetCard: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    maxHeight: '65%',
+    overflow: 'hidden',
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+  sheetTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  sheetCloseBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetList: {
+    paddingBottom: 20,
+  },
+  sheetOption: {
+    minHeight: 50,
+    paddingHorizontal: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+  },
+  sheetOptionText: {
+    fontSize: 15,
   },
   header: {
     flexDirection: 'row',
@@ -740,9 +1480,60 @@ const styles = StyleSheet.create({
   heading: { fontSize: 16, fontWeight: '700' },
   count: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   row: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
   time: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   title: { fontSize: 14, fontWeight: '600' },
   sub: { fontSize: 12, marginTop: 2 },
   note: { fontSize: 12, marginTop: 3 },
+  summaryState: { padding: 14 },
+  summaryRow: { padding: 14, gap: 8 },
+  summaryTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  summaryNameWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+  },
+  inactiveTag: {
+    fontSize: 10,
+    fontWeight: '600',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  summaryPct: {
+    fontSize: 12,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  summaryMetricsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  summaryMetric: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  summaryMetricLabel: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  summaryMetricValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    marginTop: 1,
+  },
+  summaryFoot: {
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
+  },
 });

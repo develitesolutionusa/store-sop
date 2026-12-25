@@ -2,15 +2,18 @@ import { AlertTriangle, CheckCircle2, Clock, XCircle } from 'lucide-react-native
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../hooks/useTheme';
+import { formatLateDuration } from '../../lib/time';
 import { RADIUS } from '../../theme/tokens';
 import type { TaskStatus } from '../../types/domain';
 
 export function StatusBadge({
   status,
   minutesLateCount = 0,
+  secondsLateCount,
 }: {
   status: TaskStatus;
   minutesLateCount?: number;
+  secondsLateCount?: number;
 }) {
   const { colors } = useTheme();
 
@@ -23,11 +26,15 @@ export function StatusBadge({
     );
   }
   if (status === 'late') {
+    const totalSecs =
+      secondsLateCount !== undefined
+        ? Math.max(0, secondsLateCount)
+        : Math.max(0, minutesLateCount * 60);
     return (
       <View style={[styles.pill, { backgroundColor: colors.lateSoft }]}>
         <AlertTriangle size={13} color={colors.lateText} />
         <Text style={[styles.text, { color: colors.lateText }]}>
-          Late {minutesLateCount > 0 ? `+${minutesLateCount}m` : ''}
+          Late by {formatLateDuration(totalSecs)}
         </Text>
       </View>
     );

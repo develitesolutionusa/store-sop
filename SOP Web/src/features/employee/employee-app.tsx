@@ -5,6 +5,7 @@ import { AccountPanel } from '@/src/components/account/account-panel';
 import { EmployeeTodayTab } from '@/src/features/employee/today-tab';
 import { MyWorkTab } from '@/src/features/employee/my-work-tab';
 import { useBoard } from '@/src/hooks/useBoard';
+import { useTaskAlerts } from '@/src/hooks/useTaskAlerts';
 import { isValidTimezone } from '@/src/lib/time';
 import type { TabItem } from '@/src/components/ui/tabs';
 import type { UserContext } from '@/src/types/domain';
@@ -36,6 +37,13 @@ export function EmployeeApp({
 }) {
   const company = context.company!;
   const board = useBoard(company);
+  const taskAlerts = useTaskAlerts({
+    company,
+    storeDate: board.storeDate,
+    checklists: board.checklists,
+    tasks: board.tasks,
+    completions: board.completions,
+  });
   const storageKey = `store-sop-emp-tz-${context.user_id}`;
 
   const [displayTimezone, setDisplayTimezone] = useState<string>(() => {
@@ -68,6 +76,7 @@ export function EmployeeApp({
       isOnline={isOnline}
       realtimeStatus={board.realtimeStatus}
       displayTimezone={displayTimezone}
+      taskAlerts={taskAlerts}
       onSignOut={onSignOut}
     >
       {activeTab === 'today' && (
