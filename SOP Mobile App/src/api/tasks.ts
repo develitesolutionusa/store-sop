@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { parseTimeToStoreMinutes } from '../lib/time';
 import type { Checklist, Task } from '../types/domain';
 import { formatSupabaseError } from './errors';
 
@@ -170,4 +171,153 @@ export async function deleteChecklist(checklistId: string): Promise<void> {
       'Could not delete checklist. It may already be removed or blocked by permissions. Hide it instead.'
     );
   }
+}
+
+export function compareTasksByOrder(
+  a: Pick<Task, 'sort_order' | 'scheduled_time'>,
+  b: Pick<Task, 'sort_order' | 'scheduled_time'>,
+  dayCutoffHours: number
+): number {
+  if (a.sort_order !== b.sort_order) {
+    return a.sort_order - b.sort_order;
+  }
+  return (
+    parseTimeToStoreMinutes(a.scheduled_time, dayCutoffHours) -
+    parseTimeToStoreMinutes(b.scheduled_time, dayCutoffHours)
+  );
+}
+
+function buildCopyLabel(base: string, maxLen: number): string {
+  const suffix = ' (Copy)';
+  const trimmed = base.trim();
+  if (trimmed.length + suffix.length <= maxLen) return `${trimmed}${suffix}`;
+  return `${trimmed.slice(0, Math.max(1, maxLen - suffix.length)).trimEnd()}${suffix}`;
+}
+
+export async function moveChecklist(
+  orderedChecklists: Checklist[],
+  checklistId: string,
+  direction: 'up' | 'down'
+): Promise<boolean> {
+  const idx = orderedChecklists.findIndex((c) => c.id === checklistId);
+  const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (idx < 0 || targetIdx < 0 || targetIdx >= orderedChecklists.length) return false;
+
+  const next = [...orderedChecklists];
+  const [moved] = next.splice(idx, 1);
+  next.splice(targetIdx, 0, moved);
+
+  const updates = next
+    .map((cl, i) => ({ id: cl.id, oldSort: cl.sort_order, newSort: (i + 1) * 10 }))
+    .filter((u) => u.oldSort !== u.newSort);
+
+  await Promise.all(updates.map((u) => updateChecklist(u.id, { sort_order: u.newSort })));
+  return true;
+}
+
+export async function moveTask(
+  orderedTasks: Task[],
+  taskId: string,
+  direction: 'up' | 'down'
+): Promise<boolean> {
+  const idx = orderedTasks.findIndex((t) => t.id === taskId);
+  const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (idx < 0 || targetIdx < 0 || targetIdx >= orderedTasks.length) return false;
+
+  const next = [...orderedTasks];
+  const [moved] = next.splice(idx, 1);
+  next.splice(targetIdx, 0, moved);
+
+  const updates = next
+    .map((t, i) => ({ id: t.id, oldSort: t.sort_order, newSort: (i + 1) * 10 }))
+    .filter((u) => u.oldSort !== u.newSort);
+
+  await Promise.all(updates.map((u) => updateTask(u.id, { sort_order: u.newSort })));
+  return true;
+}
+
+export async function duplicateTask(
+  source: Task,
+  orderedActiveTasks: Task[]
+): Promise<Task> {
+  const idx = orderedActiveTasks.findIndex((t) => t.id === source.id);
+  const insertAt = idx >= 0 ? idx + 1 : orderedActiveTasks.length;
+  const copyTitle = buildCopyLabel(source.title, 160);
+
+  const created = await createTask({
+    companyId: source.company_id,
+    checklistId: source.checklist_id,
+    title: copyTitle,
+    instructions: source.instructions ?? undefined,
+    scheduled_time: source.scheduled_time,
+    days_of_week: [...source.days_of_week],
+    requires_note: source.requires_note,
+    requires_photo: false,
+    sort_order: (insertAt + 1) * 10,
+  });
+
+  const next = [...orderedActiveTasks];
+  next.splice(insertAt, 0, created);
+
+  const updates = next
+    .map((t, i) => ({ id: t.id, oldSort: t.sort_order, newSort: (i + 1) * 10 }))
+    .filter((u) => u.oldSort !== u.newSort);
+
+  await Promise.all(updates.map((u) => updateTask(u.id, { sort_order: u.newSort })));
+  return created;
+}
+
+export async function duplicateChecklist(params: {
+  source: Checklist;
+  orderedChecklists: Checklist[];
+  activeTasksInOrder: Task[];
+}): Promise<{ checklist: Checklist; copiedTaskCount: number }> {
+  const { source, orderedChecklists, activeTasksInOrder } = params;
+  const idx = orderedChecklists.findIndex((c) => c.id === source.id);
+  const insertAt = idx >= 0 ? idx + 1 : orderedChecklists.length;
+  const copyName = buildCopyLabel(source.name, 80);
+
+  const createdChecklist = await createChecklist({
+    companyId: source.company_id,
+    name: copyName,
+    sortOrder: (insertAt + 1) * 10,
+  });
+
+  const nextChecklists = [...orderedChecklists];
+  nextChecklists.splice(insertAt, 0, createdChecklist);
+  const checklistUpdates = nextChecklists
+    .map((c, i) => ({ id: c.id, oldSort: c.sort_order, newSort: (i + 1) * 10 }))
+    .filter((u) => u.oldSort !== u.newSort);
+
+  await Promise.all(
+    checklistUpdates.map((u) => updateChecklist(u.id, { sort_order: u.newSort }))
+  );
+
+  let copiedTaskCount = 0;
+  if (activeTasksInOrder.length > 0) {
+    const rows = activeTasksInOrder.map((t, i) => ({
+      company_id: source.company_id,
+      checklist_id: createdChecklist.id,
+      title: t.title,
+      instructions: t.instructions || null,
+      scheduled_time: t.scheduled_time,
+      days_of_week: [...t.days_of_week],
+      requires_note: t.requires_note,
+      requires_photo: false,
+      sort_order: (i + 1) * 10,
+    }));
+
+    const { error } = await supabase.from('tasks').insert(rows);
+    if (error) {
+      throw new Error(
+        formatSupabaseError(
+          error,
+          `Created "${copyName}", but could not copy all tasks into it.`
+        )
+      );
+    }
+    copiedTaskCount = rows.length;
+  }
+
+  return { checklist: createdChecklist, copiedTaskCount };
 }

@@ -1,9 +1,6 @@
-import * as ImagePicker from 'expo-image-picker';
-import { Camera, FileText, ImageIcon, X } from 'lucide-react-native';
+import { FileText, X } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
-  Alert,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,79 +12,28 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { uploadCompletionPhotoFromUri } from '../../api/photos';
 import { AppButton } from '../../components/ui/AppButton';
 import { useTheme } from '../../hooks/useTheme';
 import { parseMonthlySchedule } from '../../lib/time';
 import { RADIUS } from '../../theme/tokens';
 import type { Task } from '../../types/domain';
 
-interface PickedAsset {
-  uri: string;
-  width?: number;
-  height?: number;
-}
-
 export function CompletionModal({
   task,
-  companyId,
-  userId,
-  storeDate,
   onClose,
   onSubmit,
 }: {
   task: Task | null;
-  companyId: string;
-  userId: string;
-  storeDate: string;
   onClose: () => void;
-  onSubmit: (payload: { note: string | null; photoPath: string | null }) => Promise<void>;
+  onSubmit: (payload: { note: string | null }) => Promise<void>;
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const [note, setNote] = useState('');
-  const [asset, setAsset] = useState<PickedAsset | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!task) return null;
-
-  const pickFromCamera = async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Camera permission needed', 'Allow camera access in Settings to take a photo.');
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      quality: 0.8,
-    });
-    if (!result.canceled && result.assets[0]) {
-      const a = result.assets[0];
-      setAsset({ uri: a.uri, width: a.width, height: a.height });
-      setError(null);
-    }
-  };
-
-  const pickFromLibrary = async () => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert(
-        'Photo permission needed',
-        'Allow photo library access in Settings to choose an image.'
-      );
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.8,
-    });
-    if (!result.canceled && result.assets[0]) {
-      const a = result.assets[0];
-      setAsset({ uri: a.uri, width: a.width, height: a.height });
-      setError(null);
-    }
-  };
 
   const handleSubmit = async () => {
     setError(null);
@@ -95,27 +41,11 @@ export function CompletionModal({
       setError('A note is required to complete this task.');
       return;
     }
-    if (task.requires_photo && !asset) {
-      setError('A photo is required to complete this task.');
-      return;
-    }
 
     setSubmitting(true);
     try {
-      let photoPath: string | null = null;
-      if (asset) {
-        photoPath = await uploadCompletionPhotoFromUri({
-          companyId,
-          userId,
-          storeDate,
-          uri: asset.uri,
-          width: asset.width,
-          height: asset.height,
-        });
-      }
-      await onSubmit({ note: note.trim() || null, photoPath });
+      await onSubmit({ note: note.trim() || null });
       setNote('');
-      setAsset(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not complete task.');
     } finally {
@@ -153,39 +83,6 @@ export function CompletionModal({
           })()}
 
           <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
-            {task.requires_photo ? (
-              <View style={styles.section}>
-                <View style={styles.labelRow}>
-                  <Camera size={16} color={colors.saffron} />
-                  <Text style={[styles.label, { color: colors.ink }]}>Photo proof (required)</Text>
-                </View>
-                <View style={styles.photoActions}>
-                  <AppButton
-                    label="Take photo"
-                    variant="ghost"
-                    size="sm"
-                    onPress={pickFromCamera}
-                    icon={<Camera size={15} color={colors.ink} />}
-                    style={{ flex: 1 }}
-                  />
-                  <AppButton
-                    label="Choose photo"
-                    variant="ghost"
-                    size="sm"
-                    onPress={pickFromLibrary}
-                    icon={<ImageIcon size={15} color={colors.ink} />}
-                    style={{ flex: 1 }}
-                  />
-                </View>
-                {asset ? (
-                  <Image
-                    source={{ uri: asset.uri }}
-                    style={[styles.preview, { borderColor: colors.border }]}
-                  />
-                ) : null}
-              </View>
-            ) : null}
-
             <View style={styles.section}>
               <View style={styles.labelRow}>
                 <FileText size={16} color={colors.saffron} />
@@ -211,8 +108,19 @@ export function CompletionModal({
           </ScrollView>
 
           <View style={styles.footer}>
-            <AppButton label="Cancel" variant="ghost" onPress={onClose} disabled={submitting} style={{ flex: 1 }} />
-            <AppButton label="Mark done" onPress={handleSubmit} loading={submitting} style={{ flex: 1 }} />
+            <AppButton
+              label="Cancel"
+              variant="ghost"
+              onPress={onClose}
+              disabled={submitting}
+              style={{ flex: 1 }}
+            />
+            <AppButton
+              label="Mark done"
+              onPress={handleSubmit}
+              loading={submitting}
+              style={{ flex: 1 }}
+            />
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -266,17 +174,6 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     fontWeight: '600',
-  },
-  photoActions: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  preview: {
-    width: '100%',
-    height: 170,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    marginTop: 10,
   },
   textarea: {
     minHeight: 88,

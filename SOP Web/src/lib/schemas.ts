@@ -17,6 +17,17 @@ export const changeCodeSchema = z
     path: ['confirmCode'],
   });
 
+export const resetEmailSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address.'),
+});
+
+export const verifyResetOtpSchema = z.object({
+  token: z
+    .string()
+    .trim()
+    .regex(/^\d{6,8}$/, 'Enter the 6- to 8-digit verification code from your email.'),
+});
+
 export const employeeSchema = z.object({
   full_name: z.string().trim().min(2, 'Enter the employee full name.').max(120),
   email: z.string().trim().email('Enter a valid email address.').max(160),
@@ -36,7 +47,6 @@ export const taskSchema = z.object({
     .array(z.number().int().min(0).max(6))
     .min(1, 'Select at least one scheduled day.'),
   requires_note: z.boolean(),
-  requires_photo: z.boolean(),
 });
 
 export const companySettingsSchema = z.object({

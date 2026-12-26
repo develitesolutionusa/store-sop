@@ -1,13 +1,12 @@
 import {
   Calendar,
-  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
   Filter,
-  Users,
+  RotateCcw,
   X,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,7 +19,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { fetchBoardData } from '../../api/board';
+import { fetchBoardData, undoCompletion } from '../../api/board';
 import { fetchCompanyEmployees } from '../../api/employees';
 import { fetchCompletionsRange } from '../../api/reports';
 import { AppButton } from '../../components/ui/AppButton';
@@ -29,12 +28,9 @@ import { AppLoader } from '../../components/ui/AppLoader';
 import { showToast } from '../../components/ui/AppToast';
 import { CalendarModal } from '../../components/ui/CalendarModal';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { PhotoPreviewModal } from '../../components/ui/PhotoPreviewModal';
-import { ProgressBar } from '../../components/ui/ProgressBar';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { TimezoneBanner } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
-import { buildEmployeeSummaries } from '../../lib/employee-summary';
 import {
   shareCsvReport,
   shareExcelReport,
@@ -151,7 +147,6 @@ function buildRowsForDate(params: {
           doneAt: formatTimestampInTz(comp.completed_at, company.timezone),
           minutesAfter: comp.minutes_after_scheduled,
           note: comp.note || '',
-          hasPhoto: Boolean(comp.photo_path),
         },
       },
     });
@@ -185,7 +180,6 @@ function buildRowsForDate(params: {
           doneAt: '',
           minutesAfter: '',
           note: '',
-          hasPhoto: false,
         },
       },
     });
@@ -216,7 +210,7 @@ export function ReportsScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ path: string; title: string } | null>(null);
+  const [busyUndoId, setBusyUndoId] = useState<string | null>(null);
 
   // Calendar & export range state
   const [calendarTarget, setCalendarTarget] = useState<CalendarTarget>(null);
@@ -309,24 +303,28 @@ export function ReportsScreen({
     loadSummary();
   }, [loadSummary]);
 
-  const employeeSummaries = useMemo(
-    () =>
-      buildEmployeeSummaries({
-        employees,
-        completions: rangeCompletions,
-        graceMinutes: company.grace_minutes,
-      }),
-    [employees, rangeCompletions, company.grace_minutes]
-  );
-
-  const summaryTotalCheckoffs = useMemo(
-    () => employeeSummaries.reduce((sum, row) => sum + row.total, 0),
-    [employeeSummaries]
-  );
-
   const handleRefreshAll = useCallback(async () => {
     await Promise.all([load(true), loadSummary()]);
   }, [load, loadSummary]);
+
+  const handleUndo = useCallback(
+    async (comp: TaskCompletion) => {
+      setBusyUndoId(comp.id);
+      try {
+        await undoCompletion(comp.id);
+        await Promise.all([load(false), loadSummary()]);
+        showToast.info('Check-off undone', comp.task_title_snapshot);
+      } catch (err) {
+        showToast.error(
+          'Could not undo',
+          err instanceof Error ? err.message : 'Try again.'
+        );
+      } finally {
+        setBusyUndoId(null);
+      }
+    },
+    [load, loadSummary]
+  );
 
   const hasExportFilters =
     filterEmployeeId !== 'all' || filterChecklistId !== 'all' || filterStatus !== 'all';
@@ -530,7 +528,10 @@ export function ReportsScreen({
       }
 
       if (result.status === 'saved') {
-        showToast.success(`${label} downloaded`, `Saved ${result.fileName}`);
+        showToast.success(
+          result.opened ? `${label} opened` : `${label} downloaded`,
+          `Saved ${result.fileName}`
+        );
       } else if (result.status === 'shared') {
         showToast.success(`${label} ready`, `Prepared ${exportRows.length} rows.`);
       }
@@ -928,125 +929,6 @@ export function ReportsScreen({
         </View>
       </AppCard>
 
-      <AppCard padded={false}>
-        <View style={[styles.header, { borderBottomColor: colors.border }]}>
-          <View style={styles.exportTitleRow}>
-            <Users size={16} color={colors.saffron} />
-            <Text style={[styles.heading, { color: colors.ink }]}>Employee summary</Text>
-          </View>
-          <Text style={[styles.count, { color: colors.muted }]}>
-            {!rangeValidationError && !summaryLoading && !summaryError
-              ? `${employeeSummaries.length} staff · ${summaryTotalCheckoffs}`
-              : `${fromDate}`}
-          </Text>
-        </View>
-        {rangeValidationError ? (
-          <View style={styles.summaryState}>
-            <Text style={[styles.sub, { color: colors.muted }]}>{rangeValidationError}</Text>
-          </View>
-        ) : summaryLoading ? (
-          <AppLoader label="Loading employee summary..." style={{ paddingVertical: 28 }} />
-        ) : summaryError ? (
-          <View style={styles.summaryState}>
-            <Text style={[styles.sub, { color: colors.missed }]}>{summaryError}</Text>
-            <AppButton
-              label="Retry"
-              variant="ghost"
-              size="sm"
-              onPress={loadSummary}
-              style={{ marginTop: 8, alignSelf: 'flex-start' }}
-            />
-          </View>
-        ) : employeeSummaries.length === 0 ? (
-          <View style={styles.summaryState}>
-            <Text style={[styles.sub, { color: colors.muted }]}>
-              No employees or check-offs found from {fromDate} to {toDate}.
-            </Text>
-          </View>
-        ) : (
-          employeeSummaries.map((emp, idx) => (
-            <View
-              key={emp.userId}
-              style={[
-                styles.summaryRow,
-                idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
-              ]}
-            >
-              <View style={styles.summaryTopRow}>
-                <View style={styles.summaryNameWrap}>
-                  <Text style={[styles.title, { color: colors.ink }]} numberOfLines={1}>
-                    {emp.name}
-                  </Text>
-                  {!emp.isActive ? (
-                    <Text
-                      style={[
-                        styles.inactiveTag,
-                        { color: colors.muted, backgroundColor: colors.secondary },
-                      ]}
-                    >
-                      Inactive
-                    </Text>
-                  ) : null}
-                </View>
-                <Text
-                  style={[
-                    styles.summaryPct,
-                    {
-                      color:
-                        emp.onTimePct === null
-                          ? colors.muted
-                          : emp.onTimePct >= 85
-                            ? colors.successText
-                            : colors.lateText,
-                    },
-                  ]}
-                >
-                  {emp.onTimePct === null ? 'No activity' : `${emp.onTimePct}% on time`}
-                </Text>
-              </View>
-
-              <ProgressBar value={emp.onTime} total={emp.total} />
-
-              <View style={styles.summaryMetricsRow}>
-                <View style={styles.summaryMetric}>
-                  <Text style={[styles.summaryMetricLabel, { color: colors.muted }]}>Done</Text>
-                  <Text style={[styles.summaryMetricValue, { color: colors.ink }]}>{emp.total}</Text>
-                </View>
-                <View style={styles.summaryMetric}>
-                  <Text style={[styles.summaryMetricLabel, { color: colors.muted }]}>On time</Text>
-                  <Text style={[styles.summaryMetricValue, { color: colors.successText }]}>
-                    {emp.onTime}
-                  </Text>
-                </View>
-                <View style={styles.summaryMetric}>
-                  <Text style={[styles.summaryMetricLabel, { color: colors.muted }]}>Late</Text>
-                  <Text
-                    style={[
-                      styles.summaryMetricValue,
-                      { color: emp.late > 0 ? colors.lateText : colors.muted },
-                    ]}
-                  >
-                    {emp.late}
-                  </Text>
-                </View>
-                <View style={styles.summaryMetric}>
-                  <Text style={[styles.summaryMetricLabel, { color: colors.muted }]}>Days</Text>
-                  <Text style={[styles.summaryMetricValue, { color: colors.ink }]}>
-                    {emp.daysActive}
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={[styles.summaryFoot, { color: colors.muted }]}>
-                {emp.avgLateMinutes !== null ? `Avg late: ${emp.avgLateMinutes}m · ` : ''}
-                {emp.photos} photo{emp.photos === 1 ? '' : 's'} · {emp.notes} note
-                {emp.notes === 1 ? '' : 's'}
-              </Text>
-            </View>
-          ))
-        )}
-      </AppCard>
-
       {loading ? (
         <AppLoader label="Loading report..." style={{ marginTop: 40 }} />
       ) : error ? (
@@ -1105,14 +987,17 @@ export function ReportsScreen({
                     <Text style={[styles.note, { color: colors.ink }]}>Note: {r.comp.note}</Text>
                   ) : null}
                 </View>
-                {r.comp?.photo_path ? (
-                  <AppButton
-                    label="Photo"
-                    variant="ghost"
-                    size="sm"
-                    onPress={() => setPreview({ path: r.comp!.photo_path!, title: r.title })}
-                    icon={<Camera size={13} color={colors.ink} />}
-                  />
+                {r.comp ? (
+                  <View style={styles.rowActions}>
+                    <AppButton
+                      label="Undo"
+                      variant="ghost"
+                      size="sm"
+                      loading={busyUndoId === r.comp.id}
+                      onPress={() => handleUndo(r.comp!)}
+                      icon={<RotateCcw size={13} color={colors.ink} />}
+                    />
+                  </View>
                 ) : null}
               </View>
             );
@@ -1242,12 +1127,6 @@ export function ReportsScreen({
           </Pressable>
         </Pressable>
       </Modal>
-
-      <PhotoPreviewModal
-        photoPath={preview?.path ?? null}
-        title={preview?.title}
-        onClose={() => setPreview(null)}
-      />
     </ScrollView>
   );
 }
@@ -1485,55 +1364,5 @@ const styles = StyleSheet.create({
   title: { fontSize: 14, fontWeight: '600' },
   sub: { fontSize: 12, marginTop: 2 },
   note: { fontSize: 12, marginTop: 3 },
-  summaryState: { padding: 14 },
-  summaryRow: { padding: 14, gap: 8 },
-  summaryTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  summaryNameWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-    minWidth: 0,
-  },
-  inactiveTag: {
-    fontSize: 10,
-    fontWeight: '600',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    overflow: 'hidden',
-  },
-  summaryPct: {
-    fontSize: 12,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  summaryMetricsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  summaryMetric: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  summaryMetricLabel: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  summaryMetricValue: {
-    fontSize: 14,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-    marginTop: 1,
-  },
-  summaryFoot: {
-    fontSize: 11,
-    fontVariant: ['tabular-nums'],
-  },
+  rowActions: { alignItems: 'flex-end', gap: 6 },
 });

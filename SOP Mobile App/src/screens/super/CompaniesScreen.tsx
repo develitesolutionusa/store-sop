@@ -128,6 +128,23 @@ export function CompaniesScreen() {
     }
   };
 
+  const handlePlanChange = async (company: Company, nextPlan: Plan) => {
+    if (company.plan === nextPlan) return;
+    setBusyId(company.id);
+    try {
+      await updateCompany(company.id, { plan: nextPlan });
+      await load(false);
+      showToast.success(
+        'Plan updated',
+        `${company.name} is now on ${nextPlan.toUpperCase()} ($${PLAN_PRICES[nextPlan]}/mo).`
+      );
+    } catch (err) {
+      showToast.error('Error', err instanceof Error ? err.message : 'Could not update plan.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.paper }}
@@ -247,6 +264,35 @@ export function CompaniesScreen() {
                   {c.admin_email} · {ov?.employees ?? 0} staff · {ov?.done_today ?? 0} today ·{' '}
                   {formatRelativeTime(ov?.last_checkoff ?? null)}
                 </Text>
+                <View style={styles.planRowCompact}>
+                  {(['basic', 'pro', 'premium'] as Plan[]).map((p) => {
+                    const active = c.plan === p;
+                    return (
+                      <Pressable
+                        key={p}
+                        disabled={busyId === c.id}
+                        onPress={() => handlePlanChange(c, p)}
+                        style={[
+                          styles.planChip,
+                          {
+                            backgroundColor: active ? colors.saffron : colors.paper,
+                            borderColor: active ? colors.saffron : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: active ? colors.saffronText : colors.ink,
+                          }}
+                        >
+                          {p.toUpperCase()} ${PLAN_PRICES[p]}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
                 <Pressable
                   disabled={busyId === c.id}
                   onPress={() => setTzCompany(c)}
@@ -412,4 +458,13 @@ const styles = StyleSheet.create({
   tzText: { flex: 1, fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   tzChange: { fontSize: 12, fontWeight: '700' },
   btnRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  planRowCompact: { flexDirection: 'row', gap: 6 },
+  planChip: {
+    flex: 1,
+    minHeight: 34,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

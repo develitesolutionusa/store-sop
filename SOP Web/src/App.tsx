@@ -26,7 +26,9 @@ function AppRouter() {
     context,
     loading,
     forcedSignOutMessage,
+    recoveryMode,
     clearForcedMessage,
+    clearRecoveryMode,
     setContext,
     refreshContext,
     logout,
@@ -87,7 +89,9 @@ function AppRouter() {
     return (
       <LoginPage
         forcedMessage={forcedSignOutMessage}
+        recoveryMode={recoveryMode}
         onClearForcedMessage={clearForcedMessage}
+        onClearRecoveryMode={clearRecoveryMode}
         onSignedIn={(ctx) => {
           setContext(ctx);
           navigate(homePathForRole(ctx.role), true);

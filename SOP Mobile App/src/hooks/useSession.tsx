@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
-import { fetchMyContext, signOut as apiSignOut } from '../api/auth';
+import { fetchMyContext, isRecoveryFlowActive, signOut as apiSignOut } from '../api/auth';
 import { supabase } from '../lib/supabase';
 import type { UserContext } from '../types/domain';
 
@@ -31,6 +31,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshContext = useCallback(async (): Promise<UserContext | null> => {
+    if (isRecoveryFlowActive()) {
+      setContext(null);
+      return null;
+    }
     const { context: nextCtx, error } = await fetchMyContext();
     if (error) {
       return contextRef.current;
@@ -56,6 +60,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     (async () => {
       try {
+        if (isRecoveryFlowActive()) {
+          if (active) setContext(null);
+          return;
+        }
         const { data } = await supabase.auth.getSession();
         if (!data.session) {
           if (active) setContext(null);

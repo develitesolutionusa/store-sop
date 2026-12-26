@@ -40,13 +40,46 @@ export function unlockTaskAlertAudio(): void {
   }
 }
 
+let activeRingGain: GainNode | null = null;
+let activeOscillators: OscillatorNode[] = [];
+let activeStopTimer: number | null = null;
+
+function clearActiveRingtoneNodes(): void {
+  if (activeStopTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(activeStopTimer);
+    activeStopTimer = null;
+  }
+  for (const osc of activeOscillators) {
+    try {
+      osc.stop();
+      osc.disconnect();
+    } catch {
+      // already stopped
+    }
+  }
+  activeOscillators = [];
+  if (activeRingGain) {
+    try {
+      activeRingGain.disconnect();
+    } catch {
+      // already disconnected
+    }
+    activeRingGain = null;
+  }
+}
+
+export function stopTaskRingtone(): void {
+  clearActiveRingtoneNodes();
+}
+
 function scheduleTone(
   ctx: AudioContext,
+  destination: AudioNode,
   freq: number,
   startOffset: number,
   duration: number,
-  peakGain = 0.22,
-  type: OscillatorType = 'sine'
+  peakGain = 0.55,
+  type: OscillatorType = 'triangle'
 ): void {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
@@ -55,19 +88,21 @@ function scheduleTone(
   osc.frequency.setValueAtTime(freq, start);
 
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(peakGain, start + 0.025);
+  gain.gain.exponentialRampToValueAtTime(peakGain, start + 0.012);
+  gain.gain.setValueAtTime(peakGain, Math.max(start + 0.015, start + duration - 0.015));
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
   osc.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(destination);
   osc.start(start);
   osc.stop(start + duration + 0.02);
+  activeOscillators.push(osc);
 }
 
 /**
- * Plays a distinct synthesized ringtone via the Web Audio API.
- * - `before_15`: gentle double rising chime
- * - `due_now`: clear triple store-bell ringtone
+ * Plays a loud, continuous 10-second synthesized ringtone via the Web Audio API.
+ * - `before_15`: loud 10-second continuous rising chime loop
+ * - `due_now`: loud 10-second continuous piercing two-tone store alarm
  */
 export function playTaskRingtone(kind: TaskAlertKind): boolean {
   try {
@@ -77,25 +112,52 @@ export function playTaskRingtone(kind: TaskAlertKind): boolean {
       void ctx.resume();
     }
 
-    if (kind === 'before_15') {
-      // Two gentle rising chimes (G5 - B5 - D6)
-      scheduleTone(ctx, 783.99, 0.0, 0.22, 0.18, 'sine');
-      scheduleTone(ctx, 987.77, 0.16, 0.24, 0.18, 'sine');
-      scheduleTone(ctx, 1174.66, 0.34, 0.42, 0.2, 'triangle');
+    clearActiveRingtoneNodes();
 
-      scheduleTone(ctx, 783.99, 0.9, 0.22, 0.18, 'sine');
-      scheduleTone(ctx, 987.77, 1.06, 0.24, 0.18, 'sine');
-      scheduleTone(ctx, 1174.66, 1.24, 0.48, 0.2, 'triangle');
-    } else {
-      // Crisp double-ring bell (A5 - E6 - A6)
-      for (const offset of [0.0, 0.85, 1.7]) {
-        scheduleTone(ctx, 880.0, offset, 0.18, 0.24, 'triangle');
-        scheduleTone(ctx, 1318.51, offset + 0.14, 0.18, 0.24, 'triangle');
-        scheduleTone(ctx, 1760.0, offset + 0.28, 0.42, 0.22, 'sine');
+    const masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(0.95, ctx.currentTime);
+
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.setValueAtTime(-14, ctx.currentTime);
+    compressor.knee.setValueAtTime(6, ctx.currentTime);
+    compressor.ratio.setValueAtTime(10, ctx.currentTime);
+    compressor.attack.setValueAtTime(0.003, ctx.currentTime);
+    compressor.release.setValueAtTime(0.08, ctx.currentTime);
+
+    masterGain.connect(compressor);
+    compressor.connect(ctx.destination);
+    activeRingGain = masterGain;
+
+    if (kind === 'before_15') {
+      // Loud 10-second continuous rising chime (10 cycles × 1.0s)
+      for (let i = 0; i < 10; i++) {
+        const offset = i * 1.0;
+        scheduleTone(ctx, masterGain, 783.99, offset + 0.0, 0.24, 0.42, 'triangle');
+        scheduleTone(ctx, masterGain, 1567.98, offset + 0.0, 0.22, 0.16, 'sine');
+        scheduleTone(ctx, masterGain, 987.77, offset + 0.22, 0.24, 0.44, 'triangle');
+        scheduleTone(ctx, masterGain, 1174.66, offset + 0.44, 0.48, 0.48, 'triangle');
+        scheduleTone(ctx, masterGain, 2349.32, offset + 0.44, 0.44, 0.18, 'sine');
       }
+    } else {
+      // Loud 10-second continuous two-tone store alarm (20 cycles × 0.50s = 10.0s)
+      for (let i = 0; i < 20; i++) {
+        const offset = i * 0.5;
+        scheduleTone(ctx, masterGain, 960.0, offset + 0.0, 0.22, 0.52, 'sawtooth');
+        scheduleTone(ctx, masterGain, 1920.0, offset + 0.0, 0.22, 0.28, 'triangle');
+
+        scheduleTone(ctx, masterGain, 1280.0, offset + 0.25, 0.22, 0.54, 'sawtooth');
+        scheduleTone(ctx, masterGain, 2560.0, offset + 0.25, 0.22, 0.3, 'triangle');
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      activeStopTimer = window.setTimeout(() => {
+        clearActiveRingtoneNodes();
+      }, 10_200);
     }
     return true;
   } catch {
+    clearActiveRingtoneNodes();
     return false;
   }
 }

@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
-  Camera,
   Download,
   Filter,
   RotateCcw,
-  Users,
   X,
 } from 'lucide-react';
 import { AppLoader } from '@/src/components/ui/loader';
 import { fetchBoardData, undoCompletion } from '@/src/api/board';
 import { fetchCompanyEmployees } from '@/src/api/employees';
 import { fetchCompletionsRange } from '@/src/api/reports';
-import { buildEmployeeSummaries } from '@/src/lib/employee-summary';
 import {
   buildCsvReport,
   downloadCsv,
@@ -34,8 +31,6 @@ import { Card } from '@/src/components/ui/card';
 import { Button } from '@/src/components/ui/button';
 import { StatusIconCircle, StatusPill } from '@/src/components/ui/status-badge';
 import { EmptyState } from '@/src/components/ui/empty-state';
-import { PhotoPreviewDialog } from '@/src/components/ui/photo-preview-dialog';
-import { ProgressBar } from '@/src/components/ui/progress-bar';
 import { TimezoneBanner } from '@/src/components/ui/timezone-bar';
 import { useToast } from '@/src/components/ui/toast';
 import type {
@@ -164,9 +159,6 @@ export function AdminReportsTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyUndoId, setBusyUndoId] = useState<string | null>(null);
-  const [previewPhoto, setPreviewPhoto] = useState<{ path: string; title: string } | null>(
-    null
-  );
 
   // Export & employee summary range state (default last 7 days)
   const [fromDate, setFromDate] = useState(() => shiftIsoDate(todayStoreDate, -6));
@@ -230,21 +222,6 @@ export function AdminReportsTab({
   useEffect(() => {
     loadSummary();
   }, [loadSummary]);
-
-  const employeeSummaries = useMemo(
-    () =>
-      buildEmployeeSummaries({
-        employees,
-        completions: rangeCompletions,
-        graceMinutes: company.grace_minutes,
-      }),
-    [employees, rangeCompletions, company.grace_minutes]
-  );
-
-  const summaryTotalCheckoffs = useMemo(
-    () => employeeSummaries.reduce((sum, row) => sum + row.total, 0),
-    [employeeSummaries]
-  );
 
   const applyPreset = (days: number) => {
     setToDate(todayStoreDate);
@@ -505,7 +482,6 @@ export function AdminReportsTab({
           : '',
         minutesAfter: r.completion ? r.completion.minutes_after_scheduled : '',
         note: r.completion?.note || '',
-        hasPhoto: Boolean(r.completion?.photo_path),
       });
     }
 
@@ -826,184 +802,6 @@ export function AdminReportsTab({
         </div>
       </Card>
 
-      <Card padding="none" className="overflow-hidden">
-        <div className="flex flex-col gap-1 border-b border-[var(--border-line)] px-4 sm:px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5">
-            <Users className="h-5 w-5 text-[#E8A317]" />
-            <h2 className="font-display text-lg font-semibold text-[var(--text-ink)]">
-              Employee summary
-            </h2>
-          </div>
-          <span className="text-xs text-[var(--text-muted)] tabular-nums">
-            {fromDate} to {toDate}
-            {!rangeValidationError && !summaryLoading && !summaryError
-              ? ` · ${employeeSummaries.length} staff · ${summaryTotalCheckoffs} check-offs`
-              : ''}
-          </span>
-        </div>
-
-        {rangeValidationError ? (
-          <div className="px-4 sm:px-5 py-6 text-sm text-[var(--text-muted)]">
-            {rangeValidationError}
-          </div>
-        ) : summaryLoading ? (
-          <div className="flex h-36 items-center justify-center">
-            <AppLoader label="Loading employee summary..." />
-          </div>
-        ) : summaryError ? (
-          <div className="flex flex-col items-start gap-3 px-4 sm:px-5 py-6 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-[#C0392B]">{summaryError}</p>
-            <Button variant="secondary" size="sm" onClick={loadSummary}>
-              Retry
-            </Button>
-          </div>
-        ) : employeeSummaries.length === 0 ? (
-          <div className="px-4 sm:px-5 py-6 text-sm text-[var(--text-muted)]">
-            No employees or check-offs found in this date range.
-          </div>
-        ) : (
-          <>
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border-line)] text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                    <th className="px-5 py-3">Employee</th>
-                    <th className="px-3 py-3 text-right">Done</th>
-                    <th className="px-3 py-3 text-right">On time</th>
-                    <th className="px-3 py-3 text-right">Late</th>
-                    <th className="px-3 py-3 w-44">On-time %</th>
-                    <th className="px-3 py-3 text-right">Avg late</th>
-                    <th className="px-3 py-3 text-right">Days</th>
-                    <th className="px-5 py-3 text-right">Proof</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-line)]">
-                  {employeeSummaries.map((row) => (
-                    <tr key={row.userId} className="hover:bg-[var(--bg-secondary)]/40">
-                      <td className="px-5 py-3.5 font-medium text-[var(--text-ink)]">
-                        <span>{row.name}</span>
-                        {!row.isActive && (
-                          <span className="ml-2 rounded-md bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
-                            Inactive
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3.5 text-right font-semibold tabular-nums text-[var(--text-ink)]">
-                        {row.total}
-                      </td>
-                      <td className="px-3 py-3.5 text-right tabular-nums text-[#2F8F5B] font-medium">
-                        {row.onTime}
-                      </td>
-                      <td
-                        className={`px-3 py-3.5 text-right tabular-nums font-medium ${
-                          row.late > 0 ? 'text-[#D9822B]' : 'text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {row.late}
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex-1">
-                            <ProgressBar done={row.onTime} total={row.total} />
-                          </div>
-                          <span
-                            className={`w-10 text-right text-xs font-semibold tabular-nums ${
-                              row.onTimePct === null
-                                ? 'text-[var(--text-muted)]'
-                                : row.onTimePct >= 85
-                                  ? 'text-[#2F8F5B]'
-                                  : 'text-[#D9822B]'
-                            }`}
-                          >
-                            {row.onTimePct === null ? '—' : `${row.onTimePct}%`}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-3 py-3.5 text-right tabular-nums text-[var(--text-muted)]">
-                        {row.avgLateMinutes === null ? '—' : `${row.avgLateMinutes}m`}
-                      </td>
-                      <td className="px-3 py-3.5 text-right tabular-nums text-[var(--text-muted)]">
-                        {row.daysActive}
-                      </td>
-                      <td className="px-5 py-3.5 text-right text-xs tabular-nums text-[var(--text-muted)]">
-                        {row.photos} photo{row.photos === 1 ? '' : 's'} · {row.notes} note
-                        {row.notes === 1 ? '' : 's'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <ul className="divide-y divide-[var(--border-line)] md:hidden">
-              {employeeSummaries.map((row) => (
-                <li key={row.userId} className="space-y-2.5 px-4 py-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-medium text-sm text-[var(--text-ink)]">
-                        {row.name}
-                      </span>
-                      {!row.isActive && (
-                        <span className="ml-2 rounded-md bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
-                          Inactive
-                        </span>
-                      )}
-                    </div>
-                    <span
-                      className={`text-xs font-bold tabular-nums shrink-0 ${
-                        row.onTimePct === null
-                          ? 'text-[var(--text-muted)]'
-                          : row.onTimePct >= 85
-                            ? 'text-[#2F8F5B]'
-                            : 'text-[#D9822B]'
-                      }`}
-                    >
-                      {row.onTimePct === null ? 'No activity' : `${row.onTimePct}% on time`}
-                    </span>
-                  </div>
-                  <ProgressBar done={row.onTime} total={row.total} />
-                  <div className="grid grid-cols-4 gap-2 text-center">
-                    <div>
-                      <p className="text-[11px] text-[var(--text-muted)]">Done</p>
-                      <p className="text-sm font-semibold tabular-nums text-[var(--text-ink)]">
-                        {row.total}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[var(--text-muted)]">On time</p>
-                      <p className="text-sm font-semibold tabular-nums text-[#2F8F5B]">
-                        {row.onTime}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[var(--text-muted)]">Late</p>
-                      <p
-                        className={`text-sm font-semibold tabular-nums ${
-                          row.late > 0 ? 'text-[#D9822B]' : 'text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {row.late}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[var(--text-muted)]">Days</p>
-                      <p className="text-sm font-semibold tabular-nums text-[var(--text-ink)]">
-                        {row.daysActive}
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                    {row.avgLateMinutes !== null ? `Avg late: ${row.avgLateMinutes}m · ` : ''}
-                    {row.photos} photo{row.photos === 1 ? '' : 's'} · {row.notes} note
-                    {row.notes === 1 ? '' : 's'}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </Card>
-
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2.5">
           <Calendar className="h-5 w-5 text-[#E8A317]" />
@@ -1116,21 +914,6 @@ export function AdminReportsTab({
 
                       {row.completion && (
                         <div className="flex items-center gap-2 shrink-0">
-                          {row.completion.photo_path && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                setPreviewPhoto({
-                                  path: row.completion!.photo_path!,
-                                  title: row.title,
-                                })
-                              }
-                            >
-                              <Camera className="h-3.5 w-3.5" />
-                              Photo
-                            </Button>
-                          )}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -1150,12 +933,6 @@ export function AdminReportsTab({
           ))}
         </div>
       )}
-
-      <PhotoPreviewDialog
-        photoPath={previewPhoto?.path ?? null}
-        title={previewPhoto?.title}
-        onClose={() => setPreviewPhoto(null)}
-      />
     </div>
   );
 }

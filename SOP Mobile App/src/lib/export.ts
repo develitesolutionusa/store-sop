@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import * as IntentLauncher from 'expo-intent-launcher';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
@@ -8,7 +9,7 @@ import type { TaskStatus } from '../types/domain';
 export type ExportMode = 'download' | 'share';
 
 export type ExportResult =
-  | { status: 'saved'; fileName: string; uri: string }
+  | { status: 'saved'; fileName: string; uri: string; opened?: boolean }
   | { status: 'shared'; fileName: string }
   | { status: 'cancelled' };
 
@@ -22,7 +23,6 @@ export interface ReportExportRow {
   doneAt: string;
   minutesAfter: number | '';
   note: string;
-  hasPhoto: boolean;
 }
 
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
@@ -60,7 +60,6 @@ const HEADERS = [
   'Done at',
   'Minutes after scheduled time',
   'Note',
-  'Photo',
 ];
 
 function rowToCells(r: ReportExportRow): Array<string | number> {
@@ -74,7 +73,6 @@ function rowToCells(r: ReportExportRow): Array<string | number> {
     r.doneAt,
     r.minutesAfter,
     r.note,
-    r.hasPhoto ? 'Yes' : '',
   ];
 }
 
@@ -141,7 +139,6 @@ export function buildHtmlReport(params: {
           <td>${escapeHtml(r.doneAt || '—')}</td>
           <td style="text-align:center;">${r.minutesAfter === '' ? '—' : escapeHtml(r.minutesAfter)}</td>
           <td>${escapeHtml(r.note || '')}</td>
-          <td style="text-align:center;">${r.hasPhoto ? 'Yes' : ''}</td>
         </tr>`;
     })
     .join('');
@@ -187,7 +184,6 @@ export function buildHtmlReport(params: {
         <th>Done at</th>
         <th>Min late</th>
         <th>Note</th>
-        <th>Photo</th>
       </tr>
     </thead>
     <tbody>${bodyRows}</tbody>
@@ -214,9 +210,62 @@ function stripExtension(filename: string): string {
   return dot > 0 ? filename.slice(0, dot) : filename;
 }
 
+async function openExportedFileAndroid(params: {
+  filename: string;
+  mimeType: string;
+  uti: string;
+  dialogTitle: string;
+  content: string | Uint8Array;
+  fallbackUri: string;
+}): Promise<boolean> {
+  let cacheFile: File | null = null;
+  let openUri = params.fallbackUri;
+
+  try {
+    // Write a named cache copy so FileProvider exposes the exact extension (.pdf/.xlsx/.csv)
+    cacheFile = new File(Paths.cache, params.filename);
+    cacheFile.create({ overwrite: true });
+    await cacheFile.write(params.content);
+    if (cacheFile.contentUri) {
+      openUri = cacheFile.contentUri;
+    }
+  } catch {
+    // Fall back to the SAF content:// URI if writing the cache copy fails
+  }
+
+  try {
+    await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+      data: openUri,
+      type: params.mimeType,
+      flags: 1, // Intent.FLAG_GRANT_READ_URI_PERMISSION
+    });
+    return true;
+  } catch {
+    // No compatible viewer installed or intent rejected — fall back to system share/open sheet
+    if (cacheFile) {
+      try {
+        const available = await Sharing.isAvailableAsync();
+        if (available) {
+          await Sharing.shareAsync(cacheFile.uri, {
+            mimeType: params.mimeType,
+            dialogTitle: params.dialogTitle,
+            UTI: params.uti,
+          });
+          return true;
+        }
+      } catch {
+        // File is already saved; don't fail export if fallback sheet cannot open
+      }
+    }
+    return false;
+  }
+}
+
 async function saveToPickedDirectoryAndroid(params: {
   filename: string;
   mimeType: string;
+  uti: string;
+  dialogTitle: string;
   content: string | Uint8Array;
 }): Promise<ExportResult> {
   let directory: Directory | null = null;
@@ -238,10 +287,20 @@ async function saveToPickedDirectoryAndroid(params: {
   const createdFile = directory.createFile(baseName, params.mimeType);
   await createdFile.write(params.content);
 
+  const opened = await openExportedFileAndroid({
+    filename: params.filename,
+    mimeType: params.mimeType,
+    uti: params.uti,
+    dialogTitle: params.dialogTitle,
+    content: params.content,
+    fallbackUri: createdFile.uri,
+  });
+
   return {
     status: 'saved',
     fileName: createdFile.name || params.filename,
     uri: createdFile.uri,
+    opened,
   };
 }
 
@@ -259,6 +318,8 @@ export async function shareCsvReport(params: {
     return saveToPickedDirectoryAndroid({
       filename,
       mimeType: 'text/csv',
+      uti: 'public.comma-separated-values-text',
+      dialogTitle: 'Open CSV Report',
       content: csv,
     });
   }
@@ -302,7 +363,6 @@ export async function shareExcelReport(params: {
     { wch: 11 },
     { wch: 10 },
     { wch: 28 },
-    { wch: 8 },
   ];
 
   const wb = XLSX.utils.book_new();
@@ -314,6 +374,8 @@ export async function shareExcelReport(params: {
     return saveToPickedDirectoryAndroid({
       filename,
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      uti: 'org.openxmlformats.spreadsheetml.sheet',
+      dialogTitle: 'Open Excel Report',
       content: bytes,
     });
   }
@@ -349,6 +411,8 @@ export async function sharePdfReport(params: {
     return saveToPickedDirectoryAndroid({
       filename,
       mimeType: 'application/pdf',
+      uti: 'com.adobe.pdf',
+      dialogTitle: 'Open PDF Report',
       content: pdfBytes,
     });
   }

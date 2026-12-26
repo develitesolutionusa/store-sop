@@ -11,7 +11,8 @@ import {
 } from './time';
 
 const MUTE_STORAGE_KEY = 'store-sop-alerts-muted';
-const CHANNEL_ID = 'task-reminders';
+const CHANNEL_ID = 'task-reminders-loud-10s';
+const ALERT_SOUND = 'task_alarm_10s.wav';
 const ALERT_ID_PREFIX = 'sop-alert-';
 
 let handlerConfigured = false;
@@ -54,11 +55,11 @@ export async function ensureNotificationPermissions(): Promise<boolean> {
   try {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-        name: 'Task Reminders',
-        description: 'Ringtone reminders 15 minutes before and when tasks are due.',
+        name: 'Task Reminders (Loud 10s)',
+        description: 'Loud 10-second continuous ringtone 15 minutes before and when tasks are due.',
         importance: Notifications.AndroidImportance.MAX,
-        sound: 'default',
-        vibrationPattern: [0, 300, 200, 300, 200, 400],
+        sound: ALERT_SOUND,
+        vibrationPattern: [0, 500, 250, 500, 250, 500, 250, 500, 250, 500],
         enableVibrate: true,
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
       });
@@ -172,7 +173,7 @@ export async function syncScheduledTaskAlerts(params: {
           content: {
             title: 'Task due in 15 minutes',
             body: `${task.title} (${scheduledLabel})`,
-            sound: 'default',
+            sound: ALERT_SOUND,
             priority: Notifications.AndroidNotificationPriority.MAX,
             data: { taskId: task.id, kind: 'before_15', storeDate },
           },
@@ -190,7 +191,7 @@ export async function syncScheduledTaskAlerts(params: {
           content: {
             title: 'Task due now',
             body: `${task.title} (${scheduledLabel})`,
-            sound: 'default',
+            sound: ALERT_SOUND,
             priority: Notifications.AndroidNotificationPriority.MAX,
             data: { taskId: task.id, kind: 'due_now', storeDate },
           },
@@ -215,8 +216,8 @@ export async function sendTestTaskAlert(): Promise<boolean> {
     await Notifications.scheduleNotificationAsync({
       content: {
         title: 'Task reminder alerts enabled',
-        body: 'You will hear a ringtone 15 min before and when tasks are due.',
-        sound: 'default',
+        body: 'Loud 10-second ringtone will play 15 min before and when tasks are due.',
+        sound: ALERT_SOUND,
         priority: Notifications.AndroidNotificationPriority.MAX,
       },
       trigger: {

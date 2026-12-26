@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Archive,
-  Camera,
+  ArrowDown,
+  ArrowUp,
+  Copy,
   Eye,
   EyeOff,
   FileText,
@@ -18,9 +20,14 @@ import {
 import { AppLoader } from '@/src/components/ui/loader';
 import {
   archiveTask,
+  compareTasksByOrder,
   createChecklist,
   createTask,
   deleteTask,
+  duplicateChecklist,
+  duplicateTask,
+  moveChecklist,
+  moveTask,
   restoreTask,
   updateChecklist,
   updateTask,
@@ -33,7 +40,6 @@ import {
   formatScheduledTime,
   getSchedulePreset,
   parseMonthlySchedule,
-  parseTimeToStoreMinutes,
   presetToDays,
 } from '@/src/lib/time';
 import { Card } from '@/src/components/ui/card';
@@ -74,7 +80,6 @@ function TaskEditModal({
       instructions: string | null;
       scheduled_time: string;
       days_of_week: number[];
-      requires_photo: boolean;
       requires_note: boolean;
     }
   ) => Promise<void>;
@@ -87,7 +92,6 @@ function TaskEditModal({
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [isMonthly, setIsMonthly] = useState(false);
   const [monthlyDay, setMonthlyDay] = useState(1);
-  const [requiresPhoto, setRequiresPhoto] = useState(false);
   const [requiresNote, setRequiresNote] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -102,7 +106,6 @@ function TaskEditModal({
     setIsMonthly(parsedSchedule.monthlyDay !== null);
     setMonthlyDay(parsedSchedule.monthlyDay ?? 1);
     setDays([...task.days_of_week].sort((a, b) => a - b));
-    setRequiresPhoto(task.requires_photo);
     setRequiresNote(task.requires_note);
     // Only reset draft when switching which task is being edited
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -147,7 +150,6 @@ function TaskEditModal({
       scheduled_time: time,
       days_of_week: effectiveDays,
       requires_note: requiresNote,
-      requires_photo: requiresPhoto,
     });
     if (!parsed.success) {
       setFormError(parsed.error.issues[0]?.message || 'Check task details.');
@@ -164,7 +166,6 @@ function TaskEditModal({
         ),
         scheduled_time: `${parsed.data.scheduled_time.slice(0, 5)}:00`,
         days_of_week: effectiveDays,
-        requires_photo: parsed.data.requires_photo,
         requires_note: parsed.data.requires_note,
       });
     } catch (err) {
@@ -384,15 +385,6 @@ function TaskEditModal({
             <label className="inline-flex min-h-[36px] items-center gap-2 text-sm font-medium text-[var(--text-ink)] cursor-pointer">
               <input
                 type="checkbox"
-                checked={requiresPhoto}
-                onChange={(e) => setRequiresPhoto(e.target.checked)}
-                className="h-4 w-4 accent-[#E8A317]"
-              />
-              Photo required
-            </label>
-            <label className="inline-flex min-h-[36px] items-center gap-2 text-sm font-medium text-[var(--text-ink)] cursor-pointer">
-              <input
-                type="checkbox"
                 checked={requiresNote}
                 onChange={(e) => setRequiresNote(e.target.checked)}
                 className="h-4 w-4 accent-[#E8A317]"
@@ -502,6 +494,11 @@ function ChecklistEditorCard({
   storeDate,
   filter,
   searchQuery,
+  isFirst,
+  isLast,
+  checklistBusy,
+  onMoveChecklist,
+  onDuplicateChecklist,
   onEditTask,
   onDeleteTask,
   onChanged,
@@ -512,6 +509,11 @@ function ChecklistEditorCard({
   storeDate: string;
   filter: StatusFilter;
   searchQuery: string;
+  isFirst: boolean;
+  isLast: boolean;
+  checklistBusy: boolean;
+  onMoveChecklist: (checklistId: string, direction: 'up' | 'down') => Promise<void>;
+  onDuplicateChecklist: (checklist: Checklist, activeTasksInOrder: Task[]) => Promise<void>;
   onEditTask: (task: Task) => void;
   onDeleteTask: (task: Task) => void;
   onChanged: () => Promise<void>;
@@ -526,7 +528,6 @@ function ChecklistEditorCard({
   const [newInstructions, setNewInstructions] = useState('');
   const [newPreset, setNewPreset] = useState<'everyday' | 'weekends' | 'monthly'>('everyday');
   const [newMonthlyDay, setNewMonthlyDay] = useState(1);
-  const [newPhoto, setNewPhoto] = useState(false);
   const [newNote, setNewNote] = useState(false);
   const [addingTask, setAddingTask] = useState(false);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -541,21 +542,19 @@ function ChecklistEditorCard({
     return `${t.title} ${cleanInst}`.toLowerCase().includes(searchQuery);
   };
 
-  const activeTasks = tasks
-    .filter((t) => !t.archived_on && matchSearch(t))
-    .sort(
-      (a, b) =>
-        parseTimeToStoreMinutes(a.scheduled_time, company.day_cutoff_hours) -
-        parseTimeToStoreMinutes(b.scheduled_time, company.day_cutoff_hours)
-    );
+  const allActiveTasksOrdered = useMemo(
+    () =>
+      tasks
+        .filter((t) => !t.archived_on)
+        .sort((a, b) => compareTasksByOrder(a, b, company.day_cutoff_hours)),
+    [tasks, company.day_cutoff_hours]
+  );
+
+  const activeTasks = allActiveTasksOrdered.filter(matchSearch);
 
   const archivedTasks = tasks
     .filter((t) => Boolean(t.archived_on) && matchSearch(t))
-    .sort(
-      (a, b) =>
-        parseTimeToStoreMinutes(a.scheduled_time, company.day_cutoff_hours) -
-        parseTimeToStoreMinutes(b.scheduled_time, company.day_cutoff_hours)
-    );
+    .sort((a, b) => compareTasksByOrder(a, b, company.day_cutoff_hours));
 
   const showActive = filter === 'active' || filter === 'all';
   const showArchived = filter === 'archived' || filter === 'all';
@@ -608,7 +607,6 @@ function ChecklistEditorCard({
       scheduled_time: newTime,
       days_of_week: days,
       requires_note: newNote,
-      requires_photo: newPhoto,
     });
     if (!parsed.success) {
       pushToast({
@@ -633,12 +631,11 @@ function ChecklistEditorCard({
         scheduled_time: `${parsed.data.scheduled_time.slice(0, 5)}:00`,
         days_of_week: parsed.data.days_of_week,
         requires_note: parsed.data.requires_note,
-        requires_photo: parsed.data.requires_photo,
+        requires_photo: false,
         sort_order: highestSort + 10,
       });
       setNewTitle('');
       setNewInstructions('');
-      setNewPhoto(false);
       setNewNote(false);
       await onChanged();
       pushToast({ tone: 'success', message: `Added "${parsed.data.title}".` });
@@ -684,6 +681,39 @@ function ChecklistEditorCard({
     }
   };
 
+  const handleMoveTask = async (task: Task, direction: 'up' | 'down') => {
+    setBusyTaskId(task.id);
+    try {
+      const moved = await moveTask(allActiveTasksOrdered, task.id, direction);
+      if (moved) {
+        await onChanged();
+      }
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not reorder task.',
+      });
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
+  const handleDuplicateTask = async (task: Task) => {
+    setBusyTaskId(task.id);
+    try {
+      const created = await duplicateTask(task, allActiveTasksOrdered);
+      await onChanged();
+      pushToast({ tone: 'success', message: `Duplicated as "${created.title}".` });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not duplicate task.',
+      });
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
   return (
     <Card padding="none" className={`overflow-hidden ${checklist.is_active ? '' : 'opacity-75'}`}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-line)] px-4 sm:px-5 py-4 bg-[var(--bg-secondary)]/50">
@@ -705,19 +735,51 @@ function ChecklistEditorCard({
           )}
         </div>
 
-        <Button variant="ghost" size="sm" onClick={handleToggleVisible}>
-          {checklist.is_active ? (
-            <>
-              <EyeOff className="h-4 w-4" />
-              Hide checklist
-            </>
-          ) : (
-            <>
-              <Eye className="h-4 w-4" />
-              Show checklist
-            </>
-          )}
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={isFirst || checklistBusy}
+            aria-label={`Move ${checklist.name} up`}
+            title="Move checklist up"
+            onClick={() => void onMoveChecklist(checklist.id, 'up')}
+          >
+            <ArrowUp className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={isLast || checklistBusy}
+            aria-label={`Move ${checklist.name} down`}
+            title="Move checklist down"
+            onClick={() => void onMoveChecklist(checklist.id, 'down')}
+          >
+            <ArrowDown className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={checklistBusy}
+            title="Duplicate checklist and its active tasks"
+            onClick={() => void onDuplicateChecklist(checklist, allActiveTasksOrdered)}
+          >
+            <Copy className="h-4 w-4" />
+            Duplicate
+          </Button>
+          <Button variant="ghost" size="sm" disabled={checklistBusy} onClick={handleToggleVisible}>
+            {checklist.is_active ? (
+              <>
+                <EyeOff className="h-4 w-4" />
+                Hide checklist
+              </>
+            ) : (
+              <>
+                <Eye className="h-4 w-4" />
+                Show checklist
+              </>
+            )}
+          </Button>
+        </div>
       </div>
 
       {showActive && (
@@ -729,9 +791,10 @@ function ChecklistEditorCard({
           </div>
         ) : (
           <ul className="divide-y divide-[var(--border-line)]">
-            {activeTasks.map((task) => {
+            {activeTasks.map((task, idx) => {
               const isBusy = busyTaskId === task.id;
               const { cleanInstructions } = parseMonthlySchedule(task.instructions);
+              const canReorder = !searchQuery && allActiveTasksOrdered.length > 1;
               return (
                 <li
                   key={task.id}
@@ -745,12 +808,6 @@ function ChecklistEditorCard({
                       <span className="text-[var(--text-muted)]">
                         {formatDaysSummary(task.days_of_week, task.instructions)}
                       </span>
-                      {task.requires_photo && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-ink)]">
-                          <Camera className="h-3 w-3" />
-                          Photo
-                        </span>
-                      )}
                       {task.requires_note && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-ink)]">
                           <FileText className="h-3 w-3" />
@@ -766,7 +823,42 @@ function ChecklistEditorCard({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {canReorder && (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={isBusy || idx === 0}
+                          aria-label={`Move ${task.title} up`}
+                          title="Move up"
+                          onClick={() => void handleMoveTask(task, 'up')}
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={isBusy || idx === activeTasks.length - 1}
+                          aria-label={`Move ${task.title} down`}
+                          title="Move down"
+                          onClick={() => void handleMoveTask(task, 'down')}
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={isBusy}
+                      aria-label={`Duplicate ${task.title}`}
+                      title="Duplicate task"
+                      onClick={() => void handleDuplicateTask(task)}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy
+                    </Button>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -873,15 +965,6 @@ function ChecklistEditorCard({
             />
 
             <div className="flex flex-wrap items-center gap-3 sm:gap-4 shrink-0">
-              <label className="inline-flex min-h-[44px] items-center gap-2 text-xs font-medium text-[var(--text-ink)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newPhoto}
-                  onChange={(e) => setNewPhoto(e.target.checked)}
-                  className="h-4 w-4 accent-[#E8A317]"
-                />
-                Photo required
-              </label>
               <label className="inline-flex min-h-[44px] items-center gap-2 text-xs font-medium text-[var(--text-ink)] cursor-pointer">
                 <input
                   type="checkbox"
@@ -992,10 +1075,57 @@ export function AdminTasksTab({
 
   const [pendingDeleteTask, setPendingDeleteTask] = useState<Task | null>(null);
   const [deletingTask, setDeletingTask] = useState(false);
+  const [busyChecklistId, setBusyChecklistId] = useState<string | null>(null);
 
   const activeCount = useMemo(() => tasks.filter((t) => !t.archived_on).length, [tasks]);
   const archivedCount = useMemo(() => tasks.filter((t) => Boolean(t.archived_on)).length, [tasks]);
   const searchQuery = search.trim().toLowerCase();
+
+  const handleMoveChecklist = async (checklistId: string, direction: 'up' | 'down') => {
+    setBusyChecklistId(checklistId);
+    try {
+      const moved = await moveChecklist(checklists, checklistId, direction);
+      if (moved) {
+        await onChanged();
+      }
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not reorder checklist.',
+      });
+    } finally {
+      setBusyChecklistId(null);
+    }
+  };
+
+  const handleDuplicateChecklist = async (
+    source: Checklist,
+    activeTasksInOrder: Task[]
+  ) => {
+    setBusyChecklistId(source.id);
+    try {
+      const { checklist, copiedTaskCount } = await duplicateChecklist({
+        source,
+        orderedChecklists: checklists,
+        activeTasksInOrder,
+      });
+      await onChanged();
+      pushToast({
+        tone: 'success',
+        message:
+          copiedTaskCount > 0
+            ? `Duplicated "${checklist.name}" with ${copiedTaskCount} task${copiedTaskCount === 1 ? '' : 's'}.`
+            : `Duplicated "${checklist.name}".`,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not duplicate checklist.',
+      });
+    } finally {
+      setBusyChecklistId(null);
+    }
+  };
 
   const handleAddChecklist = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1037,7 +1167,6 @@ export function AdminTasksTab({
       instructions: string | null;
       scheduled_time: string;
       days_of_week: number[];
-      requires_photo: boolean;
       requires_note: boolean;
     }
   ) => {
@@ -1182,7 +1311,7 @@ export function AdminTasksTab({
         />
       ) : (
         <div className="space-y-6">
-          {checklists.map((cl) => (
+          {checklists.map((cl, idx) => (
             <ChecklistEditorCard
               key={cl.id}
               checklist={cl}
@@ -1191,6 +1320,11 @@ export function AdminTasksTab({
               storeDate={storeDate}
               filter={filter}
               searchQuery={searchQuery}
+              isFirst={idx === 0}
+              isLast={idx === checklists.length - 1}
+              checklistBusy={busyChecklistId === cl.id}
+              onMoveChecklist={handleMoveChecklist}
+              onDuplicateChecklist={handleDuplicateChecklist}
               onEditTask={setEditingTask}
               onDeleteTask={setPendingDeleteTask}
               onChanged={onChanged}

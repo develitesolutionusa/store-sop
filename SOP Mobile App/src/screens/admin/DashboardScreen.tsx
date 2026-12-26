@@ -1,5 +1,5 @@
-import { Camera, LayoutDashboard, RotateCcw } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import { AlertTriangle, LayoutDashboard, RotateCcw, Users } from 'lucide-react-native';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   RefreshControl,
   ScrollView,
@@ -10,10 +10,11 @@ import {
 import { AppLoader } from '../../components/ui/AppLoader';
 import { showToast } from '../../components/ui/AppToast';
 import { undoCompletion } from '../../api/board';
+import { fetchCompanyEmployees } from '../../api/employees';
+import { fetchCompletionsRange } from '../../api/reports';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { PhotoPreviewModal } from '../../components/ui/PhotoPreviewModal';
 import { ProgressBar } from '../../components/ui/ProgressBar';
 import { StatCard } from '../../components/ui/StatCard';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -25,10 +26,11 @@ import {
   formatTimezoneShort,
   isDue,
   secondsLate,
+  shiftIsoDate,
   parseTimeToStoreMinutes,
   statusFor,
 } from '../../lib/time';
-import type { Checklist, Company, Task, TaskCompletion } from '../../types/domain';
+import type { Checklist, Company, Profile, Task, TaskCompletion } from '../../types/domain';
 
 export function DashboardScreen({
   company,
@@ -61,7 +63,32 @@ export function DashboardScreen({
 }) {
   const { colors } = useTheme();
   const [busyUndoId, setBusyUndoId] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ path: string; title: string } | null>(null);
+  const [employees, setEmployees] = useState<Profile[]>([]);
+  const [weekCompletions, setWeekCompletions] = useState<TaskCompletion[]>([]);
+  const [scoreLoading, setScoreLoading] = useState(true);
+
+  useEffect(() => {
+    if (!storeDate) return;
+    let active = true;
+    setScoreLoading(true);
+    const fromDate = shiftIsoDate(storeDate, -6);
+    Promise.all([
+      fetchCompanyEmployees(company.id),
+      fetchCompletionsRange(company.id, fromDate, storeDate),
+    ])
+      .then(([emps, comps]) => {
+        if (!active) return;
+        setEmployees(emps.filter((e) => e.is_active));
+        setWeekCompletions(comps);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setScoreLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [company.id, storeDate, completions.length]);
 
   const compByTask = useMemo(() => {
     const map = new Map<string, TaskCompletion>();
@@ -75,6 +102,12 @@ export function DashboardScreen({
     () => checklists.filter((c) => c.is_active),
     [checklists]
   );
+
+  const checklistNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of checklists) map.set(c.id, c.name);
+    return map;
+  }, [checklists]);
 
   const dueTasks = useMemo(() => {
     const activeIds = new Set(activeChecklists.map((c) => c.id));
@@ -92,6 +125,7 @@ export function DashboardScreen({
     let late = 0;
     let missed = 0;
     let pending = 0;
+    const attentionList: Task[] = [];
     for (const t of dueTasks) {
       const s = statusFor({
         scheduledTime: t.scheduled_time,
@@ -102,11 +136,31 @@ export function DashboardScreen({
       });
       if (s === 'on_time') onTime++;
       else if (s === 'late') late++;
-      else if (s === 'missed') missed++;
-      else pending++;
+      else if (s === 'missed') {
+        missed++;
+        attentionList.push(t);
+      } else pending++;
     }
-    return { onTime, late, missed, pending, total: dueTasks.length };
+    return { onTime, late, missed, pending, total: dueTasks.length, attentionList };
   }, [dueTasks, storeDate, company, compByTask, now]);
+
+  const scorecard = useMemo(() => {
+    return employees.map((emp) => {
+      const mine = weekCompletions.filter((c) => c.completed_by === emp.id);
+      const total = mine.length;
+      const lateCount = mine.filter(
+        (c) => c.minutes_after_scheduled > company.grace_minutes
+      ).length;
+      const onTimePct = total > 0 ? Math.round(((total - lateCount) / total) * 100) : 100;
+      return {
+        id: emp.id,
+        name: emp.full_name,
+        total,
+        lateCount,
+        onTimePct,
+      };
+    });
+  }, [employees, weekCompletions, company.grace_minutes]);
 
   const handleUndo = async (comp: TaskCompletion) => {
     setBusyUndoId(comp.id);
@@ -178,6 +232,42 @@ export function DashboardScreen({
         </View>
       </AppCard>
 
+      <AppCard padded={false}>
+        <View style={[styles.clHeader, { borderBottomColor: colors.border }]}>
+          <View style={styles.sectionTitleRow}>
+            <AlertTriangle size={17} color={colors.missed} />
+            <Text style={[styles.heading, { color: colors.ink }]}>Needs attention now</Text>
+          </View>
+          <Text style={[styles.countText, { color: colors.muted }]}>
+            {counts.attentionList.length} overdue
+          </Text>
+        </View>
+        {counts.attentionList.length === 0 ? (
+          <Text style={[styles.emptyInline, { color: colors.muted }]}>
+            No missed tasks right now. Everything scheduled earlier today is on track.
+          </Text>
+        ) : (
+          counts.attentionList.map((task, idx) => (
+            <View
+              key={task.id}
+              style={[
+                styles.attentionRow,
+                idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
+              ]}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.title, { color: colors.ink }]}>{task.title}</Text>
+                <Text style={[styles.sub, { color: colors.muted }]}>
+                  {checklistNameById.get(task.checklist_id) || 'Checklist'} · Due{' '}
+                  {formatScheduledTime(task.scheduled_time)}
+                </Text>
+              </View>
+              <StatusBadge status="missed" />
+            </View>
+          ))
+        )}
+      </AppCard>
+
       {dueTasks.length === 0 ? (
         <EmptyState
           icon={<LayoutDashboard size={22} color={colors.muted} />}
@@ -236,15 +326,6 @@ export function DashboardScreen({
                   </View>
                   {comp ? (
                     <View style={styles.actions}>
-                      {comp.photo_path ? (
-                        <AppButton
-                          label="Photo"
-                          variant="ghost"
-                          size="sm"
-                          onPress={() => setPreview({ path: comp.photo_path!, title: t.title })}
-                          icon={<Camera size={13} color={colors.ink} />}
-                        />
-                      ) : null}
                       <AppButton
                         label="Undo"
                         variant="ghost"
@@ -262,11 +343,62 @@ export function DashboardScreen({
         );
       })}
 
-      <PhotoPreviewModal
-        photoPath={preview?.path ?? null}
-        title={preview?.title}
-        onClose={() => setPreview(null)}
-      />
+      <AppCard padded={false}>
+        <View style={[styles.clHeader, { borderBottomColor: colors.border }]}>
+          <View style={styles.sectionTitleRow}>
+            <Users size={17} color={colors.saffron} />
+            <View>
+              <Text style={[styles.heading, { color: colors.ink }]}>Last 7 days scorecard</Text>
+              <Text style={[styles.sub, { color: colors.muted, marginTop: 1 }]}>
+                {shiftIsoDate(storeDate, -6)} to {storeDate}
+              </Text>
+            </View>
+          </View>
+        </View>
+        {scoreLoading ? (
+          <AppLoader label="Loading scorecard..." style={{ paddingVertical: 24 }} />
+        ) : scorecard.length === 0 ? (
+          <Text style={[styles.emptyInline, { color: colors.muted }]}>
+            No active employees yet. Add staff in the Staff tab.
+          </Text>
+        ) : (
+          scorecard.map((row, idx) => {
+            const rateColor =
+              row.total === 0
+                ? colors.muted
+                : row.onTimePct >= 90
+                  ? colors.successText
+                  : row.onTimePct >= 75
+                    ? colors.lateText
+                    : colors.missedText;
+            const rateLabel =
+              row.total === 0
+                ? 'No check-offs'
+                : row.onTimePct >= 90
+                  ? `${row.onTimePct}% · Strong`
+                  : row.onTimePct >= 75
+                    ? `${row.onTimePct}% · Watch`
+                    : `${row.onTimePct}% · Needs coaching`;
+            return (
+              <View
+                key={row.id}
+                style={[
+                  styles.scoreRow,
+                  idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.title, { color: colors.ink }]}>{row.name}</Text>
+                  <Text style={[styles.sub, { color: colors.muted }]}>
+                    {row.total} done · {row.lateCount} late
+                  </Text>
+                </View>
+                <Text style={[styles.scoreRate, { color: rateColor }]}>{rateLabel}</Text>
+              </View>
+            );
+          })
+        )}
+      </AppCard>
     </ScrollView>
   );
 }
@@ -294,4 +426,21 @@ const styles = StyleSheet.create({
   sub: { fontSize: 12, marginTop: 2 },
   note: { fontSize: 12, marginTop: 3 },
   actions: { alignItems: 'flex-end', gap: 6 },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  emptyInline: { padding: 14, fontSize: 13 },
+  attentionRow: {
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  scoreRow: {
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  scoreRate: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

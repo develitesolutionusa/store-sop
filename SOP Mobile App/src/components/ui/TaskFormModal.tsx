@@ -47,7 +47,6 @@ export interface TaskFormPayload {
   scheduled_time: string;
   days_of_week: number[];
   requires_note: boolean;
-  requires_photo: boolean;
 }
 
 function normalizeTimeInput(raw: string): string {
@@ -92,7 +91,6 @@ export function TaskFormModal({
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [isMonthly, setIsMonthly] = useState(false);
   const [monthlyDay, setMonthlyDay] = useState(1);
-  const [reqPhoto, setReqPhoto] = useState(false);
   const [reqNote, setReqNote] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -110,7 +108,6 @@ export function TaskFormModal({
       setIsMonthly(parsedSchedule.monthlyDay !== null);
       setMonthlyDay(parsedSchedule.monthlyDay ?? 1);
       setDays([...task.days_of_week].sort((a, b) => a - b));
-      setReqPhoto(task.requires_photo);
       setReqNote(task.requires_note);
     } else {
       setChecklistId(defaultChecklistId);
@@ -120,7 +117,6 @@ export function TaskFormModal({
       setIsMonthly(false);
       setMonthlyDay(1);
       setDays([0, 1, 2, 3, 4, 5, 6]);
-      setReqPhoto(false);
       setReqNote(false);
     }
     // Only reset draft when opening modal or switching target task/mode/checklist
@@ -159,7 +155,6 @@ export function TaskFormModal({
       scheduled_time: normalizedTime,
       days_of_week: effectiveDays,
       requires_note: reqNote,
-      requires_photo: reqPhoto,
     });
 
     if (!parsed.success) {
@@ -178,7 +173,6 @@ export function TaskFormModal({
         scheduled_time: `${parsed.data.scheduled_time.slice(0, 5)}:00`,
         days_of_week: effectiveDays,
         requires_note: parsed.data.requires_note,
-        requires_photo: parsed.data.requires_photo,
       });
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Could not save task.');
@@ -424,15 +418,6 @@ export function TaskFormModal({
             )}
 
             <View style={[styles.switchBox, { borderColor: colors.border, backgroundColor: colors.paper }]}>
-              <View style={styles.switchRow}>
-                <Text style={[styles.switchLabel, { color: colors.ink }]}>Require proof photo</Text>
-                <Switch
-                  value={reqPhoto}
-                  onValueChange={setReqPhoto}
-                  trackColor={{ true: colors.saffron }}
-                />
-              </View>
-              <View style={[styles.switchDivider, { backgroundColor: colors.border }]} />
               <View style={styles.switchRow}>
                 <Text style={[styles.switchLabel, { color: colors.ink }]}>Require note</Text>
                 <Switch

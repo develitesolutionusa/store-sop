@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AppLoader } from '@/src/components/ui/loader';
 import {
-  Camera,
   CheckCircle2,
   ClipboardCheck,
   Megaphone,
   RotateCcw,
 } from 'lucide-react';
 import { recordCompletion, undoCompletion } from '@/src/api/board';
-import { getSignedPhotoUrl } from '@/src/api/photos';
+import { compareTasksByOrder } from '@/src/api/tasks';
 import {
   canUndoCompletion,
   formatScheduledTime,
@@ -26,57 +25,12 @@ import { ProgressBar } from '@/src/components/ui/progress-bar';
 import { StatusIconCircle, StatusPill } from '@/src/components/ui/status-badge';
 import { Button } from '@/src/components/ui/button';
 import { EmptyState } from '@/src/components/ui/empty-state';
-import { PhotoPreviewDialog } from '@/src/components/ui/photo-preview-dialog';
 import { TimezoneBanner } from '@/src/components/ui/timezone-bar';
 import { useToast } from '@/src/components/ui/toast';
 import { CompletionDialog } from '@/src/features/employee/completion-dialog';
 import type { Checklist, Company, Task, TaskCompletion } from '@/src/types/domain';
 
 type FilterMode = 'all' | 'todo' | 'done';
-
-function PhotoThumb({
-  path,
-  label,
-  onOpen,
-}: {
-  path: string;
-  label: string;
-  onOpen: () => void;
-}) {
-  const [url, setUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    getSignedPhotoUrl(path)
-      .then((signed) => {
-        if (active) setUrl(signed);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [path]);
-
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={`View photo for ${label}`}
-      className="inline-flex h-11 items-center gap-2 rounded-[10px] border border-[var(--border-line)] bg-[var(--bg-secondary)] px-2.5 text-xs font-medium text-[var(--text-ink)] hover:border-[#E8A317] cursor-pointer"
-    >
-      {url ? (
-        <img
-          src={url}
-          alt={label}
-          className="h-7 w-7 rounded object-cover"
-        />
-      ) : (
-        <Camera className="h-4 w-4 text-[var(--text-muted)]" />
-      )}
-      <span>Photo</span>
-    </button>
-  );
-}
 
 export function EmployeeTodayTab({
   company,
@@ -119,9 +73,6 @@ export function EmployeeTodayTab({
   const [filter, setFilter] = useState<FilterMode>('all');
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [dialogTask, setDialogTask] = useState<Task | null>(null);
-  const [previewPhoto, setPreviewPhoto] = useState<{ path: string; title: string } | null>(
-    null
-  );
 
   const completionByTaskId = useMemo(() => {
     const map = new Map<string, TaskCompletion>();
@@ -179,7 +130,7 @@ export function EmployeeTodayTab({
       return;
     }
 
-    if (task.requires_note || task.requires_photo) {
+    if (task.requires_note) {
       setDialogTask(task);
       return;
     }
@@ -326,7 +277,9 @@ export function EmployeeTodayTab({
       ) : (
         <div className="space-y-6">
           {checklists.map((checklist) => {
-            const checklistTasks = dueTasks.filter((t) => t.checklist_id === checklist.id);
+            const checklistTasks = dueTasks
+              .filter((t) => t.checklist_id === checklist.id)
+              .sort((a, b) => compareTasksByOrder(a, b, company.day_cutoff_hours));
             const doneCount = checklistTasks.filter((t) =>
               completionByTaskId.has(t.id)
             ).length;
@@ -402,11 +355,6 @@ export function EmployeeTodayTab({
                                   {formatScheduledTime(task.scheduled_time)}
                                 </span>
                                 <StatusPill status={status} secondsLateCount={lateSecs} />
-                                {task.requires_photo && !comp && (
-                                  <span className="text-xs text-[var(--text-muted)]">
-                                    Photo required
-                                  </span>
-                                )}
                                 {task.requires_note && !comp && (
                                   <span className="text-xs text-[var(--text-muted)]">
                                     Note required
@@ -445,20 +393,6 @@ export function EmployeeTodayTab({
                                     <p className="text-xs text-[var(--text-ink)] rounded-[8px] bg-[var(--bg-secondary)] px-2.5 py-1.5 inline-block">
                                       Note: {comp.note}
                                     </p>
-                                  )}
-                                  {comp.photo_path && (
-                                    <div>
-                                      <PhotoThumb
-                                        path={comp.photo_path}
-                                        label={task.title}
-                                        onOpen={() =>
-                                          setPreviewPhoto({
-                                            path: comp.photo_path!,
-                                            title: task.title,
-                                          })
-                                        }
-                                      />
-                                    </div>
                                   )}
                                 </div>
                               )}
@@ -501,28 +435,18 @@ export function EmployeeTodayTab({
 
       <CompletionDialog
         task={dialogTask}
-        companyId={company.id}
-        userId={userId}
-        storeDate={storeDate}
         onClose={() => setDialogTask(null)}
-        onSubmit={async ({ note, photoPath }) => {
+        onSubmit={async ({ note }) => {
           if (!dialogTask) return;
           await recordCompletion({
             taskId: dialogTask.id,
             note,
-            photoPath,
           });
           const title = dialogTask.title;
           setDialogTask(null);
           await onChanged();
           pushToast({ tone: 'success', message: `Marked "${title}" done.` });
         }}
-      />
-
-      <PhotoPreviewDialog
-        photoPath={previewPhoto?.path ?? null}
-        title={previewPhoto?.title}
-        onClose={() => setPreviewPhoto(null)}
       />
     </div>
   );

@@ -31,13 +31,11 @@ describe('buildCsvReport', () => {
         doneAt: '10:32 AM',
         minutesAfter: 2,
         note: 'सब ठीक है',
-        hasPhoto: true,
       },
     ]);
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain('"صفائی چیک کریں"');
     expect(csv).toContain('"सब ठीक है"');
-    expect(csv).toContain('"Yes"');
   });
 
   it('sanitizes unsupported Unicode for PDF fallback', () => {
@@ -58,7 +56,6 @@ describe('buildExcelAoa', () => {
         doneAt: '10:50 AM',
         minutesAfter: 20,
         note: 'صفائی',
-        hasPhoto: true,
       },
     ]);
     expect(aoa).toHaveLength(2);
@@ -67,6 +64,5 @@ describe('buildExcelAoa', () => {
     expect(aoa[1][4]).toBe('Late by 20 min');
     expect(aoa[1][7]).toBe(20);
     expect(aoa[1][8]).toBe('صفائی');
-    expect(aoa[1][9]).toBe('Yes');
   });
 });

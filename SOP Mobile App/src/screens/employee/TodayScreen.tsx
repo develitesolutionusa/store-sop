@@ -1,4 +1,4 @@
-import { Camera, Check, CheckSquare, FileText, Megaphone, RotateCcw } from 'lucide-react-native';
+import { Check, CheckSquare, FileText, Megaphone, RotateCcw } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -11,6 +11,7 @@ import {
 import { AppLoader } from '../../components/ui/AppLoader';
 import { showToast } from '../../components/ui/AppToast';
 import { recordCompletion, undoCompletion } from '../../api/board';
+import { compareTasksByOrder } from '../../api/tasks';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -114,7 +115,7 @@ export function TodayScreen({
 
   const handleTapTask = async (task: Task) => {
     if (completionByTask.has(task.id)) return;
-    if (task.requires_photo || task.requires_note) {
+    if (task.requires_note) {
       setModalTask(task);
       return;
     }
@@ -251,7 +252,9 @@ export function TodayScreen({
         />
       ) : (
         visibleChecklists.map((cl) => {
-          const clTasks = dueTasks.filter((t) => t.checklist_id === cl.id);
+          const clTasks = dueTasks
+            .filter((t) => t.checklist_id === cl.id)
+            .sort((a, b) => compareTasksByOrder(a, b, company.day_cutoff_hours));
           if (clTasks.length === 0) return null;
           const clDone = clTasks.filter((t) => completionByTask.has(t.id)).length;
 
@@ -317,20 +320,12 @@ export function TodayScreen({
                           <Text style={[styles.inst, { color: colors.muted }]}>{cleanInst}</Text>
                         ) : null;
                       })()}
-                      {!isDone && (task.requires_photo || task.requires_note) ? (
+                      {!isDone && task.requires_note ? (
                         <View style={styles.reqRow}>
-                          {task.requires_photo ? (
-                            <View style={styles.reqItem}>
-                              <Camera size={12} color={colors.muted} />
-                              <Text style={[styles.reqText, { color: colors.muted }]}>Photo</Text>
-                            </View>
-                          ) : null}
-                          {task.requires_note ? (
-                            <View style={styles.reqItem}>
-                              <FileText size={12} color={colors.muted} />
-                              <Text style={[styles.reqText, { color: colors.muted }]}>Note</Text>
-                            </View>
-                          ) : null}
+                          <View style={styles.reqItem}>
+                            <FileText size={12} color={colors.muted} />
+                            <Text style={[styles.reqText, { color: colors.muted }]}>Note</Text>
+                          </View>
                         </View>
                       ) : null}
                       {comp ? (
@@ -377,14 +372,11 @@ export function TodayScreen({
 
       <CompletionModal
         task={modalTask}
-        companyId={company.id}
-        userId={userId}
-        storeDate={storeDate}
         onClose={() => setModalTask(null)}
-        onSubmit={async ({ note, photoPath }) => {
+        onSubmit={async ({ note }) => {
           if (!modalTask) return;
           const title = modalTask.title;
-          await recordCompletion({ taskId: modalTask.id, note, photoPath });
+          await recordCompletion({ taskId: modalTask.id, note });
           setModalTask(null);
           await onChanged();
           showToast.success('Task completed', title);

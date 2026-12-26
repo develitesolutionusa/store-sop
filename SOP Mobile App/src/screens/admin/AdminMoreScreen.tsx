@@ -1,4 +1,4 @@
-import { Globe, Megaphone, Sliders } from 'lucide-react-native';
+import { ChevronRight, Globe, Megaphone, ScrollText, Sliders } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
   Pressable,
@@ -13,6 +13,7 @@ import { AccountView } from '../../components/AccountView';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppCard } from '../../components/ui/AppCard';
 import { showToast } from '../../components/ui/AppToast';
+import { AuditLogModal } from '../../components/ui/AuditLogModal';
 import { TimezonePickerModal } from '../../components/ui/TimezoneBar';
 import { useTheme } from '../../hooks/useTheme';
 import { companySettingsSchema } from '../../lib/schemas';
@@ -40,6 +41,7 @@ export function AdminMoreScreen({
   const [notice, setNotice] = useState(company.notice || '');
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingNotice, setSavingNotice] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
 
   useEffect(() => {
     setTimezone(company.timezone);
@@ -224,6 +226,25 @@ export function AdminMoreScreen({
         </View>
       </AppCard>
 
+      <AppCard>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setAuditOpen(true)}
+          style={styles.auditTrigger}
+        >
+          <View style={[styles.auditIconWrap, { backgroundColor: colors.paper, borderColor: colors.border }]}>
+            <ScrollText size={18} color={colors.saffron} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.heading, { color: colors.ink }]}>Company audit log</Text>
+            <Text style={[styles.sub, { color: colors.muted }]}>
+              View recent changes to tasks, staff, settings, and undo actions.
+            </Text>
+          </View>
+          <ChevronRight size={18} color={colors.muted} />
+        </Pressable>
+      </AppCard>
+
       <AccountView context={context} onSignOut={onSignOut} embedded />
 
       <TimezonePickerModal
@@ -232,6 +253,12 @@ export function AdminMoreScreen({
         selected={timezone}
         onSelect={setTimezone}
         onClose={() => setTzPickerOpen(false)}
+      />
+
+      <AuditLogModal
+        visible={auditOpen}
+        company={company}
+        onClose={() => setAuditOpen(false)}
       />
     </ScrollView>
   );
@@ -275,4 +302,17 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   btnRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  auditTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  auditIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

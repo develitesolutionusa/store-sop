@@ -58,7 +58,8 @@
         "expo-notifications",
         {
           "color": "#E8A317",
-          "defaultChannel": "task-reminders"
+          "defaultChannel": "task-reminders-loud-10s",
+          "sounds": ["./assets/sounds/task_alarm_10s.wav"]
         }
       ]
     ],

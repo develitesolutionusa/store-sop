@@ -1,6 +1,9 @@
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
   Check,
+  Copy,
   Eye,
   EyeOff,
   ListChecks,
@@ -24,10 +27,15 @@ import {
 } from 'react-native';
 import {
   archiveTask,
+  compareTasksByOrder,
   createChecklist,
   createTask,
   deleteChecklist,
   deleteTask,
+  duplicateChecklist,
+  duplicateTask,
+  moveChecklist,
+  moveTask,
   restoreTask,
   updateChecklist,
   updateTask,
@@ -44,7 +52,6 @@ import {
   formatDaysSummary,
   formatScheduledTime,
   parseMonthlySchedule,
-  parseTimeToStoreMinutes,
 } from '../../lib/time';
 import { RADIUS } from '../../theme/tokens';
 import type { Checklist, Company, Task } from '../../types/domain';
@@ -219,6 +226,75 @@ export function TasksScreen({
     );
   };
 
+  const handleMoveChecklist = async (checklistId: string, direction: 'up' | 'down') => {
+    setBusyClId(checklistId);
+    try {
+      const moved = await moveChecklist(checklists, checklistId, direction);
+      if (moved) await onChanged();
+    } catch (err) {
+      showToast.error(
+        'Error',
+        err instanceof Error ? err.message : 'Could not reorder checklist.'
+      );
+    } finally {
+      setBusyClId(null);
+    }
+  };
+
+  const handleDuplicateChecklist = async (cl: Checklist, activeTasksInOrder: Task[]) => {
+    setBusyClId(cl.id);
+    try {
+      const { checklist, copiedTaskCount } = await duplicateChecklist({
+        source: cl,
+        orderedChecklists: checklists,
+        activeTasksInOrder,
+      });
+      await onChanged();
+      showToast.success(
+        'Checklist duplicated',
+        copiedTaskCount > 0
+          ? `Created "${checklist.name}" with ${copiedTaskCount} task${copiedTaskCount === 1 ? '' : 's'}.`
+          : `Created "${checklist.name}".`
+      );
+    } catch (err) {
+      showToast.error(
+        'Error',
+        err instanceof Error ? err.message : 'Could not duplicate checklist.'
+      );
+    } finally {
+      setBusyClId(null);
+    }
+  };
+
+  const handleMoveTask = async (
+    orderedActiveTasks: Task[],
+    taskId: string,
+    direction: 'up' | 'down'
+  ) => {
+    setBusyTaskId(taskId);
+    try {
+      const moved = await moveTask(orderedActiveTasks, taskId, direction);
+      if (moved) await onChanged();
+    } catch (err) {
+      showToast.error('Error', err instanceof Error ? err.message : 'Could not reorder task.');
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
+  const handleDuplicateTask = async (task: Task, orderedActiveTasks: Task[]) => {
+    setBusyTaskId(task.id);
+    try {
+      const created = await duplicateTask(task, orderedActiveTasks);
+      await onChanged();
+      showToast.success('Task duplicated', `Added "${created.title}".`);
+    } catch (err) {
+      showToast.error('Error', err instanceof Error ? err.message : 'Could not duplicate task.');
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
   // --- Task CRUD ---
   const handleSaveTaskModal = async (payload: TaskFormPayload) => {
     setSavingTask(true);
@@ -231,7 +307,6 @@ export function TasksScreen({
           scheduled_time: payload.scheduled_time,
           days_of_week: payload.days_of_week,
           requires_note: payload.requires_note,
-          requires_photo: payload.requires_photo,
         });
       } else {
         const maxSort = tasks.reduce((m, t) => Math.max(m, t.sort_order), 0);
@@ -243,7 +318,7 @@ export function TasksScreen({
           scheduled_time: payload.scheduled_time,
           days_of_week: payload.days_of_week,
           requires_note: payload.requires_note,
-          requires_photo: payload.requires_photo,
+          requires_photo: false,
           sort_order: maxSort + 10,
         });
       }
@@ -466,8 +541,11 @@ export function TasksScreen({
           description="Create your first checklist above to begin adding daily tasks."
         />
       ) : (
-        checklists.map((cl) => {
+        checklists.map((cl, clIdx) => {
           const allClTasks = tasks.filter((t) => t.checklist_id === cl.id);
+          const allActiveClTasks = allClTasks
+            .filter((t) => !t.archived_on)
+            .sort((a, b) => compareTasksByOrder(a, b, company.day_cutoff_hours));
           const filteredClTasks = allClTasks
             .filter((t) => {
               if (filter === 'active' && t.archived_on) return false;
@@ -483,14 +561,13 @@ export function TasksScreen({
               if (Boolean(a.archived_on) !== Boolean(b.archived_on)) {
                 return a.archived_on ? 1 : -1;
               }
-              return (
-                parseTimeToStoreMinutes(a.scheduled_time, company.day_cutoff_hours) -
-                parseTimeToStoreMinutes(b.scheduled_time, company.day_cutoff_hours)
-              );
+              return compareTasksByOrder(a, b, company.day_cutoff_hours);
             });
 
           const isRenaming = editingClId === cl.id;
           const clBusy = busyClId === cl.id;
+          const isFirstCl = clIdx === 0;
+          const isLastCl = clIdx === checklists.length - 1;
 
           return (
             <AppCard
@@ -564,6 +641,47 @@ export function TasksScreen({
                       </Text>
                     </Pressable>
                     <Pressable
+                      accessibilityLabel={`Move ${cl.name} up`}
+                      disabled={clBusy || isFirstCl}
+                      onPress={() => void handleMoveChecklist(cl.id, 'up')}
+                      style={[
+                        styles.clActionIcon,
+                        {
+                          backgroundColor: colors.secondary,
+                          borderColor: colors.border,
+                          opacity: clBusy || isFirstCl ? 0.4 : 1,
+                        },
+                      ]}
+                    >
+                      <ArrowUp size={14} color={colors.ink} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={`Move ${cl.name} down`}
+                      disabled={clBusy || isLastCl}
+                      onPress={() => void handleMoveChecklist(cl.id, 'down')}
+                      style={[
+                        styles.clActionIcon,
+                        {
+                          backgroundColor: colors.secondary,
+                          borderColor: colors.border,
+                          opacity: clBusy || isLastCl ? 0.4 : 1,
+                        },
+                      ]}
+                    >
+                      <ArrowDown size={14} color={colors.ink} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={`Duplicate ${cl.name}`}
+                      disabled={clBusy}
+                      onPress={() => void handleDuplicateChecklist(cl, allActiveClTasks)}
+                      style={[
+                        styles.clActionIcon,
+                        { backgroundColor: colors.secondary, borderColor: colors.border },
+                      ]}
+                    >
+                      <Copy size={14} color={colors.ink} />
+                    </Pressable>
+                    <Pressable
                       accessibilityLabel="Rename checklist"
                       disabled={clBusy}
                       onPress={() => startRenameChecklist(cl)}
@@ -619,6 +737,11 @@ export function TasksScreen({
                 filteredClTasks.map((t, idx) => {
                   const isBusy = busyTaskId === t.id;
                   const { cleanInstructions } = parseMonthlySchedule(t.instructions);
+                  const activeIdx = t.archived_on
+                    ? -1
+                    : allActiveClTasks.findIndex((item) => item.id === t.id);
+                  const canReorderTask =
+                    !t.archived_on && !normalizedSearch && allActiveClTasks.length > 1;
                   return (
                     <View
                       key={t.id}
@@ -635,7 +758,6 @@ export function TasksScreen({
                           </Text>
                           <Text style={[styles.taskMeta, { color: colors.muted }]}>
                             {formatDaysSummary(t.days_of_week, t.instructions)}
-                            {t.requires_photo ? ' · Photo' : ''}
                             {t.requires_note ? ' · Note' : ''}
                             {t.archived_on ? ` · Archived ${t.archived_on}` : ''}
                           </Text>
@@ -650,6 +772,62 @@ export function TasksScreen({
                           </Text>
                         ) : null}
                       </Pressable>
+
+                      {!t.archived_on ? (
+                        <View style={styles.taskUtilityRow}>
+                          {canReorderTask ? (
+                            <>
+                              <Pressable
+                                accessibilityLabel={`Move ${t.title} up`}
+                                disabled={isBusy || activeIdx <= 0}
+                                onPress={() => void handleMoveTask(allActiveClTasks, t.id, 'up')}
+                                style={[
+                                  styles.taskUtilBtn,
+                                  {
+                                    borderColor: colors.border,
+                                    backgroundColor: colors.secondary,
+                                    opacity: isBusy || activeIdx <= 0 ? 0.35 : 1,
+                                  },
+                                ]}
+                              >
+                                <ArrowUp size={14} color={colors.ink} />
+                              </Pressable>
+                              <Pressable
+                                accessibilityLabel={`Move ${t.title} down`}
+                                disabled={isBusy || activeIdx >= allActiveClTasks.length - 1}
+                                onPress={() => void handleMoveTask(allActiveClTasks, t.id, 'down')}
+                                style={[
+                                  styles.taskUtilBtn,
+                                  {
+                                    borderColor: colors.border,
+                                    backgroundColor: colors.secondary,
+                                    opacity:
+                                      isBusy || activeIdx >= allActiveClTasks.length - 1 ? 0.35 : 1,
+                                  },
+                                ]}
+                              >
+                                <ArrowDown size={14} color={colors.ink} />
+                              </Pressable>
+                            </>
+                          ) : null}
+                          <Pressable
+                            accessibilityLabel={`Duplicate ${t.title}`}
+                            disabled={isBusy}
+                            onPress={() => void handleDuplicateTask(t, allActiveClTasks)}
+                            style={[
+                              styles.taskCopyBtn,
+                              {
+                                borderColor: colors.border,
+                                backgroundColor: colors.secondary,
+                                opacity: isBusy ? 0.5 : 1,
+                              },
+                            ]}
+                          >
+                            <Copy size={13} color={colors.ink} />
+                            <Text style={[styles.taskCopyText, { color: colors.ink }]}>Copy</Text>
+                          </Pressable>
+                        </View>
+                      ) : null}
 
                       <View style={styles.taskActionsRow}>
                         <AppButton
@@ -770,7 +948,7 @@ const styles = StyleSheet.create({
   },
   hiddenBadgeText: { fontSize: 11, fontWeight: '600' },
   count: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  clActionsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  clActionsRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   clActionPill: {
     minHeight: 34,
     paddingHorizontal: 12,
@@ -814,6 +992,25 @@ const styles = StyleSheet.create({
   taskTitle: { fontSize: 14, fontWeight: '600' },
   taskMeta: { fontSize: 11, fontWeight: '500' },
   taskInstructions: { fontSize: 12, marginTop: 2 },
+  taskUtilityRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  taskUtilBtn: {
+    height: 32,
+    width: 34,
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  taskCopyBtn: {
+    height: 32,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  taskCopyText: { fontSize: 12, fontWeight: '600' },
   taskActionsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   deleteIconBtn: {
     minHeight: 44,

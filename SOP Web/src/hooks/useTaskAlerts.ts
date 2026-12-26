@@ -7,6 +7,7 @@ import {
   playTaskRingtone,
   saveAlertsMuted,
   saveFiredAlertKeys,
+  stopTaskRingtone,
   unlockTaskAlertAudio,
   type TaskAlertKind,
 } from '@/src/lib/task-alerts';
@@ -72,9 +73,21 @@ export function useTaskAlerts(params: {
       changed = true;
 
       if (alert.kind === 'due_now') {
-        sonnerToast.warning(`${alert.title}: ${alert.body}`, { duration: 10000 });
+        sonnerToast.warning(`${alert.title}: ${alert.body}`, {
+          duration: 11000,
+          action: {
+            label: 'Stop',
+            onClick: () => stopTaskRingtone(),
+          },
+        });
       } else {
-        sonnerToast.info(`${alert.title}: ${alert.body}`, { duration: 9000 });
+        sonnerToast.info(`${alert.title}: ${alert.body}`, {
+          duration: 11000,
+          action: {
+            label: 'Stop',
+            onClick: () => stopTaskRingtone(),
+          },
+        });
       }
 
       if (
@@ -120,8 +133,15 @@ export function useTaskAlerts(params: {
         if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
           void Notification.requestPermission().catch(() => {});
         }
-        sonnerToast.success('Task ringtone alerts enabled.');
+        sonnerToast.success('Task loud 10s ringtone enabled.', {
+          duration: 10500,
+          action: {
+            label: 'Stop',
+            onClick: () => stopTaskRingtone(),
+          },
+        });
       } else {
+        stopTaskRingtone();
         sonnerToast.info('Task ringtone alerts muted.');
       }
       return next;
@@ -134,8 +154,15 @@ export function useTaskAlerts(params: {
     if (played) {
       sonnerToast.info(
         kind === 'before_15'
-          ? 'Playing 15-minute reminder chime.'
-          : 'Playing due-now ringtone.'
+          ? 'Playing loud 10s reminder chime.'
+          : 'Playing loud 10s alarm ringtone.',
+        {
+          duration: 10500,
+          action: {
+            label: 'Stop',
+            onClick: () => stopTaskRingtone(),
+          },
+        }
       );
     } else {
       sonnerToast.error('Audio is blocked or unavailable in this browser.');

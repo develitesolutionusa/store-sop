@@ -160,7 +160,233 @@ export async function updateMyCode(newCode: string): Promise<{ error?: string }>
   return {};
 }
 
+const RECOVERY_FLAG_KEY = 'store_sop_recovery_active';
+let recoveryFlowActive = false;
+
+export function hasRecoveryUrlHint(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash || '';
+  const search = window.location.search || '';
+  return hash.includes('type=recovery') || search.includes('type=recovery');
+}
+
+export function getRecoveryUrlError(): string | null {
+  if (typeof window === 'undefined') return null;
+  const raw = `${window.location.hash.replace(/^#/, '')}&${window.location.search.replace(/^\?/, '')}`;
+  const params = new URLSearchParams(raw);
+  const errorCode = params.get('error_code');
+  const error = params.get('error');
+  if (!errorCode && !error) return null;
+  if (errorCode === 'otp_expired') {
+    return 'That reset link expired or was already used. Request a new code to try again.';
+  }
+  return 'That reset link is invalid. Request a new code to try again.';
+}
+
+export function setRecoveryFlowActive(active: boolean): void {
+  recoveryFlowActive = active;
+  try {
+    if (typeof window !== 'undefined') {
+      if (active) {
+        window.sessionStorage.setItem(RECOVERY_FLAG_KEY, '1');
+      } else {
+        window.sessionStorage.removeItem(RECOVERY_FLAG_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage failures; in-memory guard still protects the active tab.
+  }
+}
+
+export function isRecoveryFlowActive(): boolean {
+  if (recoveryFlowActive || hasRecoveryUrlHint()) return true;
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      window.sessionStorage.getItem(RECOVERY_FLAG_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function hasStoredRecoveryFlag(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      window.sessionStorage.getItem(RECOVERY_FLAG_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const RESET_EMAIL_SENT_MESSAGE =
+  'If an account exists for that email, we sent a reset email. Check your inbox and spam folder.';
+
+export async function sendCodeResetEmail(email: string): Promise<{ error?: string }> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined;
+
+  const { error } = await supabase.auth.resetPasswordForEmail(
+    normalizedEmail,
+    redirectTo ? { redirectTo } : undefined
+  );
+
+  if (error) {
+    const msg = error.message?.toLowerCase() || '';
+    if (
+      error.status === 429 ||
+      error.code === 'over_request_rate_limit' ||
+      error.code === 'over_email_send_rate_limit' ||
+      msg.includes('rate limit') ||
+      msg.includes('security purposes')
+    ) {
+      return {
+        error: 'Please wait a minute before requesting another verification code.',
+      };
+    }
+
+    if (
+      error.name === 'AuthRetryableFetchError' ||
+      msg.includes('failed to fetch') ||
+      msg.includes('network request failed')
+    ) {
+      return {
+        error:
+          'Network error reaching the verification service. Check your connection and try again.',
+      };
+    }
+
+    if (
+      error.code === 'user_not_found' ||
+      msg.includes('user not found') ||
+      msg.includes('email not found')
+    ) {
+      return {};
+    }
+
+    console.warn('[auth] resetPasswordForEmail failed:', {
+      code: error.code,
+      status: error.status,
+    });
+    return {
+      error:
+        'Unable to send the verification email right now. Try again shortly or ask your manager to reset your code.',
+    };
+  }
+
+  return {};
+}
+
+export async function verifyCodeResetOtp(params: {
+  email: string;
+  token: string;
+}): Promise<{ error?: string }> {
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const cleanToken = params.token.trim();
+
+  setRecoveryFlowActive(true);
+  try {
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: normalizedEmail,
+      token: cleanToken,
+      type: 'recovery',
+    });
+
+    if (error || !data.session) {
+      setRecoveryFlowActive(false);
+      const msg = error?.message?.toLowerCase() || '';
+      if (
+        error?.status === 429 ||
+        error?.code === 'over_request_rate_limit' ||
+        msg.includes('rate limit')
+      ) {
+        return {
+          error: 'Too many verification attempts. Wait a minute and try again.',
+        };
+      }
+      if (
+        error?.name === 'AuthRetryableFetchError' ||
+        msg.includes('failed to fetch') ||
+        msg.includes('network request failed')
+      ) {
+        return {
+          error:
+            'Network error verifying the code. Check your connection and try again.',
+        };
+      }
+      return {
+        error: 'That code is invalid or expired. Check your email or request a new code.',
+      };
+    }
+
+    return {};
+  } catch {
+    setRecoveryFlowActive(false);
+    return {
+      error: 'Unable to verify the code right now. Check your connection and try again.',
+    };
+  }
+}
+
+export async function completeCodeReset(
+  newCode: string
+): Promise<{ error?: string; sessionExpired?: boolean }> {
+  const { error } = await supabase.auth.updateUser({ password: newCode });
+
+  if (error) {
+    const msg = error.message?.toLowerCase() || '';
+    if (error.code === 'same_password' || msg.includes('different from the old')) {
+      return { error: 'Choose a different code from your previous one.' };
+    }
+    if (error.code === 'weak_password' || msg.includes('at least')) {
+      return { error: 'Choose a stronger code (at least 6 characters).' };
+    }
+    if (
+      error.status === 401 ||
+      error.status === 403 ||
+      error.code === 'session_not_found' ||
+      msg.includes('session missing') ||
+      msg.includes('jwt expired')
+    ) {
+      await cancelCodeReset();
+      return {
+        error: 'Your verification expired. Request a new code to try again.',
+        sessionExpired: true,
+      };
+    }
+    if (
+      error.name === 'AuthRetryableFetchError' ||
+      msg.includes('failed to fetch') ||
+      msg.includes('network request failed')
+    ) {
+      return {
+        error: 'Network error saving your new code. Check your connection and try again.',
+      };
+    }
+    return { error: 'Could not update your code. Try again.' };
+  }
+
+  // Always sign out after recovery so the user passes normal name/email/code/active/company checks.
+  await supabase.auth.signOut();
+  setRecoveryFlowActive(false);
+  return {};
+}
+
+export async function cancelCodeReset(): Promise<void> {
+  try {
+    await supabase.auth.signOut();
+  } catch (err) {
+    console.warn('[auth] cancelCodeReset signOut warning:', err);
+  } finally {
+    setRecoveryFlowActive(false);
+  }
+}
+
 export async function signOut(): Promise<void> {
+  setRecoveryFlowActive(false);
   const { error } = await supabase.auth.signOut();
   if (error) {
     console.warn('[auth] signOut warning:', error.message);

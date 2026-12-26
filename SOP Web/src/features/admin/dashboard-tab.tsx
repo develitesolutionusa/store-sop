@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Camera, RotateCcw, Users } from 'lucide-react';
+import { AlertTriangle, RotateCcw, Users } from 'lucide-react';
 import { AppLoader } from '@/src/components/ui/loader';
 import { undoCompletion } from '@/src/api/board';
 import { fetchCompanyEmployees } from '@/src/api/employees';
@@ -20,7 +20,6 @@ import { ProgressBar } from '@/src/components/ui/progress-bar';
 import { StatusIconCircle, StatusPill } from '@/src/components/ui/status-badge';
 import { Button } from '@/src/components/ui/button';
 import { EmptyState } from '@/src/components/ui/empty-state';
-import { PhotoPreviewDialog } from '@/src/components/ui/photo-preview-dialog';
 import { TimezoneBanner } from '@/src/components/ui/timezone-bar';
 import { useToast } from '@/src/components/ui/toast';
 import type { Checklist, Company, Profile, Task, TaskCompletion } from '@/src/types/domain';
@@ -55,9 +54,6 @@ export function AdminDashboardTab({
   const [weekCompletions, setWeekCompletions] = useState<TaskCompletion[]>([]);
   const [scoreLoading, setScoreLoading] = useState(true);
   const [busyUndoId, setBusyUndoId] = useState<string | null>(null);
-  const [previewPhoto, setPreviewPhoto] = useState<{ path: string; title: string } | null>(
-    null
-  );
 
   useEffect(() => {
     if (!storeDate) return;
@@ -351,21 +347,6 @@ export function AdminDashboardTab({
 
                         {comp && (
                           <div className="flex items-center gap-2 shrink-0">
-                            {comp.photo_path && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() =>
-                                  setPreviewPhoto({
-                                    path: comp.photo_path!,
-                                    title: task.title,
-                                  })
-                                }
-                              >
-                                <Camera className="h-3.5 w-3.5" />
-                                Photo
-                              </Button>
-                            )}
                             <Button
                               variant="ghost"
                               size="sm"
@@ -460,12 +441,6 @@ export function AdminDashboardTab({
           </div>
         )}
       </Card>
-
-      <PhotoPreviewDialog
-        photoPath={previewPhoto?.path ?? null}
-        title={previewPhoto?.title}
-        onClose={() => setPreviewPhoto(null)}
-      />
     </div>
   );
 }

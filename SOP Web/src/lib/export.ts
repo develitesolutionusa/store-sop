@@ -10,7 +10,6 @@ export interface ReportExportRow {
   doneAt: string;
   minutesAfter: number | '';
   note: string;
-  hasPhoto: boolean;
 }
 
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
@@ -50,7 +49,6 @@ export function buildCsvReport(rows: ReportExportRow[]): string {
     'Done at',
     'Minutes after scheduled time',
     'Note',
-    'Photo',
   ];
 
   const lines = [
@@ -66,7 +64,6 @@ export function buildCsvReport(rows: ReportExportRow[]): string {
         r.doneAt,
         r.minutesAfter,
         r.note,
-        r.hasPhoto ? 'Yes' : '',
       ]
         .map(escapeCsvCell)
         .join(',')
@@ -100,7 +97,6 @@ export function buildExcelAoa(rows: ReportExportRow[]): Array<Array<string | num
     'Done at',
     'Minutes after scheduled time',
     'Note',
-    'Photo',
   ];
   return [
     headers,
@@ -114,7 +110,6 @@ export function buildExcelAoa(rows: ReportExportRow[]): Array<Array<string | num
       sanitizeSpreadsheetText(r.doneAt),
       typeof r.minutesAfter === 'number' ? r.minutesAfter : '',
       sanitizeSpreadsheetText(r.note),
-      r.hasPhoto ? 'Yes' : '',
     ]),
   ];
 }
@@ -136,7 +131,6 @@ export async function exportExcelReport(params: {
     { wch: 11 },
     { wch: 10 },
     { wch: 28 },
-    { wch: 8 },
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Report');
@@ -192,7 +186,6 @@ export async function exportPdfReport(params: {
     r.doneAt || '—',
     r.minutesAfter === '' ? '—' : String(r.minutesAfter),
     sanitizePdfText(r.note || ''),
-    r.hasPhoto ? 'Yes' : '',
   ]);
 
   autoTable(doc, {
@@ -207,7 +200,6 @@ export async function exportPdfReport(params: {
       'Done at',
       'Min late',
       'Note',
-      'Photo',
     ]],
     body,
     styles: {
