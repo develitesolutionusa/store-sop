@@ -49,13 +49,36 @@ export interface TaskFormPayload {
   requires_note: boolean;
 }
 
-function normalizeTimeInput(raw: string): string {
-  const trimmed = raw.trim();
-  const match = trimmed.match(/^(\d{1,2}):(\d{1,2})$/);
-  if (!match) return trimmed;
-  const h = match[1].padStart(2, '0');
-  const m = match[2].padStart(2, '0');
-  return `${h}:${m}`;
+type TimePeriod = 'AM' | 'PM';
+
+function to12HourParts(hhmm24: string): { time12: string; period: TimePeriod } {
+  const match = hhmm24.trim().match(/^(\d{1,2}):(\d{1,2})/);
+  if (!match) return { time12: '9:00', period: 'AM' };
+  const h24 = Number(match[1]);
+  const m = Number(match[2]);
+  if (!Number.isFinite(h24) || !Number.isFinite(m) || h24 < 0 || h24 > 23 || m < 0 || m > 59) {
+    return { time12: '9:00', period: 'AM' };
+  }
+  const period: TimePeriod = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return {
+    time12: `${h12}:${String(m).padStart(2, '0')}`,
+    period,
+  };
+}
+
+function to24HourTime(raw12: string, period: TimePeriod): string | null {
+  const trimmed = raw12.trim();
+  const match = trimmed.match(/^(\d{1,2})(?::(\d{1,2}))?$/);
+  if (!match) return null;
+  const h12 = Number(match[1]);
+  const m = match[2] !== undefined ? Number(match[2]) : 0;
+  if (!Number.isFinite(h12) || !Number.isFinite(m) || h12 < 1 || h12 > 12 || m < 0 || m > 59) {
+    return null;
+  }
+  let h24 = h12 % 12;
+  if (period === 'PM') h24 += 12;
+  return `${String(h24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
 export function TaskFormModal({
@@ -86,7 +109,8 @@ export function TaskFormModal({
 
   const [checklistId, setChecklistId] = useState('');
   const [title, setTitle] = useState('');
-  const [time, setTime] = useState('09:00');
+  const [time, setTime] = useState('9:00');
+  const [period, setPeriod] = useState<TimePeriod>('AM');
   const [instructions, setInstructions] = useState('');
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [isMonthly, setIsMonthly] = useState(false);
@@ -101,9 +125,11 @@ export function TaskFormModal({
     setFormError(null);
     if (mode === 'edit' && task) {
       const parsedSchedule = parseMonthlySchedule(task.instructions);
+      const parts = to12HourParts(task.scheduled_time);
       setChecklistId(task.checklist_id);
       setTitle(task.title);
-      setTime(task.scheduled_time.slice(0, 5));
+      setTime(parts.time12);
+      setPeriod(parts.period);
       setInstructions(parsedSchedule.cleanInstructions);
       setIsMonthly(parsedSchedule.monthlyDay !== null);
       setMonthlyDay(parsedSchedule.monthlyDay ?? 1);
@@ -112,7 +138,8 @@ export function TaskFormModal({
     } else {
       setChecklistId(defaultChecklistId);
       setTitle('');
-      setTime('09:00');
+      setTime('9:00');
+      setPeriod('AM');
       setInstructions('');
       setIsMonthly(false);
       setMonthlyDay(1);
@@ -126,10 +153,8 @@ export function TaskFormModal({
   const activePreset: SchedulePreset | 'monthly' = isMonthly
     ? 'monthly'
     : getSchedulePreset(days);
-  const normalizedTime = normalizeTimeInput(time);
-  const validTimePreview = /^([01]\d|2[0-3]):[0-5]\d$/.test(normalizedTime)
-    ? formatScheduledTime(normalizedTime)
-    : null;
+  const normalizedTime = to24HourTime(time, period);
+  const validTimePreview = normalizedTime ? formatScheduledTime(normalizedTime) : null;
 
   const toggleDay = (day: number) => {
     setIsMonthly(false);
@@ -145,6 +170,11 @@ export function TaskFormModal({
     setFormError(null);
     if (!checklistId) {
       setFormError('Select a checklist for this task.');
+      return;
+    }
+
+    if (!normalizedTime) {
+      setFormError('Enter a valid time between 1:00 and 12:59, then choose AM or PM.');
       return;
     }
 
@@ -266,7 +296,7 @@ export function TaskFormModal({
 
             <View style={styles.timeLabelRow}>
               <Text style={[styles.label, { color: colors.muted, marginTop: 0 }]}>
-                Scheduled time (24h HH:MM) *
+                Scheduled time *
               </Text>
               {validTimePreview ? (
                 <Text style={[styles.timePreview, { color: colors.saffron }]}>
@@ -274,23 +304,61 @@ export function TaskFormModal({
                 </Text>
               ) : null}
             </View>
-            <TextInput
-              value={time}
-              onChangeText={setTime}
-              maxLength={5}
-              keyboardType="numbers-and-punctuation"
-              placeholder="09:00"
-              placeholderTextColor={colors.muted}
-              style={[
-                styles.input,
-                {
-                  color: colors.ink,
-                  borderColor: colors.border,
-                  backgroundColor: colors.paper,
-                  fontVariant: ['tabular-nums'],
-                },
-              ]}
-            />
+            <View style={styles.timeInputRow}>
+              <TextInput
+                value={time}
+                onChangeText={setTime}
+                maxLength={5}
+                keyboardType="numbers-and-punctuation"
+                placeholder="9:00"
+                placeholderTextColor={colors.muted}
+                style={[
+                  styles.input,
+                  styles.timeTextInput,
+                  {
+                    color: colors.ink,
+                    borderColor: colors.border,
+                    backgroundColor: colors.paper,
+                    fontVariant: ['tabular-nums'],
+                  },
+                ]}
+              />
+              <View
+                style={[
+                  styles.periodToggle,
+                  { borderColor: colors.border, backgroundColor: colors.paper },
+                ]}
+              >
+                {(['AM', 'PM'] as const).map((p) => {
+                  const active = period === p;
+                  return (
+                    <Pressable
+                      key={p}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select ${p}`}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => setPeriod(p)}
+                      style={[
+                        styles.periodBtn,
+                        {
+                          backgroundColor: active ? colors.saffron : 'transparent',
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '700',
+                          color: active ? colors.saffronText : colors.muted,
+                        }}
+                      >
+                        {p}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
 
             <Text style={[styles.label, { color: colors.muted }]}>Instructions (optional)</Text>
             <TextInput
@@ -533,6 +601,29 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
+  },
+  timeInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  timeTextInput: {
+    flex: 1,
+  },
+  periodToggle: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    padding: 3,
+    minHeight: 44,
+    gap: 3,
+  },
+  periodBtn: {
+    minWidth: 54,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
   },
   chips: {
     gap: 8,
