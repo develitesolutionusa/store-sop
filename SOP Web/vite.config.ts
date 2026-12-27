@@ -12,13 +12,13 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['dailyops-icon.png', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Store SOP',
-          short_name: 'SOP',
+          name: 'DailyOps',
+          short_name: 'DailyOps',
           description: 'Opening and closing SOP checklists for restaurants and stores.',
-          theme_color: '#10303A',
+          theme_color: '#082A33',
           background_color: '#F4F1EA',
           display: 'standalone',
           start_url: '/',

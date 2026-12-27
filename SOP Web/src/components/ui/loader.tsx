@@ -9,7 +9,7 @@ interface AppLoaderProps {
 }
 
 /**
- * Shared loading indicator powered by `react-spinners` styled to Store SOP's palette.
+ * Shared loading indicator powered by `react-spinners` styled to DailyOps's palette.
  */
 export function AppLoader({
   label,

@@ -324,7 +324,7 @@ export function LoginPage({
           <div className="flex items-center gap-3">
             <LogoMark size="md" />
             <span className="font-display text-lg font-semibold text-[var(--text-ink)] whitespace-nowrap shrink-0">
-              Store SOP
+              DailyOps
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -341,7 +341,7 @@ export function LoginPage({
                 aria-hidden="true"
                 className="h-px w-7 bg-[#B87A08] dark:bg-[#E8A317]"
               />
-              <span>Why teams use Store SOP</span>
+              <span>Why teams use DailyOps</span>
             </div>
 
             <h1 className="mt-4 font-display text-[2.2rem] sm:text-[2.65rem] lg:text-[3.15rem] font-semibold leading-[1.07] tracking-[-0.02em] text-[var(--text-ink)] text-balance max-w-2xl">

@@ -138,7 +138,7 @@ export function AccountPanel({
             <div className="flex items-center justify-between gap-4">
               <dt className="text-[var(--text-muted)] shrink-0">Company</dt>
               <dd className="font-medium text-[var(--text-ink)] text-right">
-                {context.company ? context.company.name : 'Store SOP Platform'}
+                {context.company ? context.company.name : 'DailyOps Platform'}
               </dd>
             </div>
           </dl>

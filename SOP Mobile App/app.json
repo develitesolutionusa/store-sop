@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Store SOP",
+    "name": "DailyOps",
     "slug": "store-sop-mobile",
     "version": "1.1.0",
     "platforms": [
@@ -22,21 +22,21 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#10303A"
+      "backgroundColor": "#082A33"
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.storesop.mobile",
       "infoPlist": {
-        "NSCameraUsageDescription": "Store SOP needs camera access so staff can capture completion proof photos.",
-        "NSPhotoLibraryUsageDescription": "Store SOP needs photo library access so staff can attach completion proof photos."
+        "NSCameraUsageDescription": "DailyOps needs camera access so staff can capture completion proof photos.",
+        "NSPhotoLibraryUsageDescription": "DailyOps needs photo library access so staff can attach completion proof photos."
       }
     },
     "android": {
       "package": "com.storesop.mobile",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#10303A"
+        "backgroundColor": "#082A33"
       },
       "permissions": [
         "android.permission.CAMERA",
@@ -50,8 +50,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Store SOP needs photo library access so staff can attach completion proof photos.",
-          "cameraPermission": "Store SOP needs camera access so staff can capture completion proof photos."
+          "photosPermission": "DailyOps needs photo library access so staff can attach completion proof photos.",
+          "cameraPermission": "DailyOps needs camera access so staff can capture completion proof photos."
         }
       ],
       [

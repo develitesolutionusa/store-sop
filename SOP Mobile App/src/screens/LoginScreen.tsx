@@ -280,7 +280,7 @@ export function LoginScreen({
             <View style={styles.brandRow}>
               <LogoMark size={38} />
               <View>
-                <Text style={[styles.brandTitle, { color: colors.ink }]}>Store SOP</Text>
+                <Text style={[styles.brandTitle, { color: colors.ink }]}>DailyOps</Text>
                 <Text style={[styles.brandSub, { color: colors.muted }]}>
                   Opening &amp; closing checklists
                 </Text>

@@ -162,7 +162,7 @@ export function buildHtmlReport(params: {
 </head>
 <body>
   <div class="header">
-    <h1>${escapeHtml(companyName)} &mdash; Store SOP Report</h1>
+    <h1>${escapeHtml(companyName)} &mdash; DailyOps Report</h1>
     <div class="meta">
       Date range: <strong>${escapeHtml(fromDate)}</strong> to <strong>${escapeHtml(toDate)}</strong>
       &nbsp;&nbsp;|&nbsp;&nbsp;

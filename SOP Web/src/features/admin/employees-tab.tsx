@@ -634,7 +634,7 @@ export function AdminEmployeesTab({ company }: { company: Company }) {
         title="Deactivate employee?"
         description={
           pendingDeactivate
-            ? `${pendingDeactivate.full_name} will immediately lose access to Store SOP. You can reactivate them anytime, and all past reports remain intact.`
+            ? `${pendingDeactivate.full_name} will immediately lose access to DailyOps. You can reactivate them anytime, and all past reports remain intact.`
             : ''
         }
         confirmLabel="Deactivate"

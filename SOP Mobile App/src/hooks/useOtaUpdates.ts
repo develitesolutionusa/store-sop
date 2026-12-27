@@ -24,7 +24,7 @@ export function getUpdateIdShort(): string | null {
 async function promptReload() {
   Alert.alert(
     'Update ready',
-    'A newer version of Store SOP has been downloaded. Restart now to apply the latest changes?',
+    'A newer version of DailyOps has been downloaded. Restart now to apply the latest changes?',
     [
       { text: 'Later', style: 'cancel' },
       {
@@ -108,7 +108,7 @@ export async function checkForOtaUpdateManual(): Promise<
     if (!check.isAvailable) {
       return {
         status: 'up_to_date',
-        message: 'You are already running the latest version of Store SOP.',
+        message: 'You are already running the latest version of DailyOps.',
       };
     }
 
@@ -116,7 +116,7 @@ export async function checkForOtaUpdateManual(): Promise<
     if (!result.isNew) {
       return {
         status: 'up_to_date',
-        message: 'You are already running the latest version of Store SOP.',
+        message: 'You are already running the latest version of DailyOps.',
       };
     }
 

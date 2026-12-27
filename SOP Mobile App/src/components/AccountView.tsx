@@ -167,7 +167,7 @@ export function AccountView({
           <View style={styles.detailRowLast}>
             <Text style={[styles.dt, { color: colors.muted }]}>Company</Text>
             <Text style={[styles.dd, { color: colors.ink }]}>
-              {context.company ? context.company.name : 'Store SOP Platform'}
+              {context.company ? context.company.name : 'DailyOps Platform'}
             </Text>
           </View>
         </View>

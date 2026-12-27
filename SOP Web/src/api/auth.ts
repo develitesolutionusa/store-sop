@@ -111,7 +111,7 @@ export async function signInWithCredentials(params: {
     await supabase.auth.signOut();
     return {
       error:
-        'This user exists in Supabase Auth, but has no Store SOP profile row. Only husbantech08@gmail.com gets a Super admin profile automatically—Admin and Employee accounts must be created inside the app after signing in as Super admin.',
+        'This user exists in Supabase Auth, but has no DailyOps profile row. Only husbantech08@gmail.com gets a Super admin profile automatically—Admin and Employee accounts must be created inside the app after signing in as Super admin.',
       lockoutTrigger: false,
     };
   }

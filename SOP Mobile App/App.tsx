@@ -33,7 +33,7 @@ function RootNavigator() {
     return (
       <View style={[styles.loading, { backgroundColor: colors.paper }]}>
         <LogoMark size={56} />
-        <AppLoader style={{ marginTop: 18 }} label="Loading Store SOP..." />
+        <AppLoader style={{ marginTop: 18 }} label="Loading DailyOps..." />
         <StatusBar style={isDark ? 'light' : 'dark'} />
       </View>
     );

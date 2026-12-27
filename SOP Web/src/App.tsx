@@ -80,7 +80,7 @@ function AppRouter() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6">
         <LogoMark size="lg" />
-        <AppLoader label="Loading Store SOP..." />
+        <AppLoader label="Loading DailyOps..." />
       </div>
     );
   }

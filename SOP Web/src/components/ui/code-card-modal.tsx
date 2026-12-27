@@ -19,7 +19,7 @@ export function CodeCardModal({
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(
-        `Store SOP Sign-In\nCompany: ${payload.companyName}\nName: ${payload.fullName}\nEmail: ${payload.email}\nCode: ${payload.code}`
+        `DailyOps Sign-In\nCompany: ${payload.companyName}\nName: ${payload.fullName}\nEmail: ${payload.email}\nCode: ${payload.code}`
       );
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2500);
@@ -47,7 +47,7 @@ export function CodeCardModal({
             <p className="font-display text-base font-semibold text-[var(--text-ink)]">
               {payload.companyName}
             </p>
-            <p className="text-xs text-[var(--text-muted)]">Store SOP Sign-In Card</p>
+            <p className="text-xs text-[var(--text-muted)]">DailyOps Sign-In Card</p>
           </div>
         </div>
 

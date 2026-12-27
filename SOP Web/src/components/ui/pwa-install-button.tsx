@@ -12,7 +12,7 @@ export function PWAInstallButton() {
 
   if (isInstallable) {
     return (
-      <Button variant="ghost" size="sm" onClick={install} aria-label="Install Store SOP app">
+      <Button variant="ghost" size="sm" onClick={install} aria-label="Install DailyOps app">
         <Download className="h-4 w-4" />
         <span className="hidden sm:inline">Install app</span>
       </Button>
@@ -34,8 +34,8 @@ export function PWAInstallButton() {
         <Dialog
           open={showIOSGuide}
           onClose={() => setShowIOSGuide(false)}
-          title="Install Store SOP on iOS"
-          description="Add Store SOP to your iPhone or iPad Home Screen for quick counter access."
+          title="Install DailyOps on iOS"
+          description="Add DailyOps to your iPhone or iPad Home Screen for quick counter access."
         >
           <ol className="space-y-2 text-sm text-[var(--text-ink)] list-decimal list-inside">
             <li>Tap the Share button in Safari&apos;s toolbar.</li>

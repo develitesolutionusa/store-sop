@@ -1,4 +1,4 @@
-# Store SOP — Mobile App (Expo / React Native)
+# DailyOps — Mobile App (Expo / React Native)
 
 Independent iOS and Android companion app connected to the **same live Supabase backend** as `SOP Web`.
 

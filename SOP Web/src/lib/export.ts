@@ -165,7 +165,7 @@ export async function exportPdfReport(params: {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(16, 48, 58);
-  doc.text(sanitizePdfText(`${companyName} — Store SOP Report`), 40, 44);
+  doc.text(sanitizePdfText(`${companyName} — DailyOps Report`), 40, 44);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);

@@ -1,20 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F6CE6E" />
-      <stop offset="50%" stop-color="#E8A317" />
-      <stop offset="100%" stop-color="#C88208" />
+    <radialGradient id="bgGlow" cx="50%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#133D48" />
+      <stop offset="65%" stop-color="#0B2E37" />
+      <stop offset="100%" stop-color="#082A33" />
+    </radialGradient>
+    <linearGradient id="goldGrad" x1="18%" y1="12%" x2="86%" y2="88%">
+      <stop offset="0%" stop-color="#FCE08B" />
+      <stop offset="48%" stop-color="#E8A317" />
+      <stop offset="100%" stop-color="#C07B06" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#goldGrad)" />
-  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="6" />
-  <text
-    x="256"
-    y="356"
-    text-anchor="middle"
-    font-family="Georgia, 'Times New Roman', serif"
-    font-weight="700"
-    font-size="310"
-    fill="#10303A"
-  >S</text>
+  <rect width="512" height="512" rx="112" fill="url(#bgGlow)" />
+  <path
+    d="M148 136h104c74 0 130 50 130 120s-56 120-130 120H148a16 16 0 0 1-16-16V152a16 16 0 0 1 16-16zm40 44v152h64c48 0 84-30 84-76s-36-76-84-76h-64z"
+    fill="url(#goldGrad)"
+  />
+  <path
+    d="M210 250l42 42 152-146"
+    fill="none"
+    stroke="#082A33"
+    stroke-width="34"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M210 250l42 42 152-146"
+    fill="none"
+    stroke="url(#goldGrad)"
+    stroke-width="22"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
 </svg>

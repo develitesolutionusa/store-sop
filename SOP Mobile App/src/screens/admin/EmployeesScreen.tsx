@@ -187,7 +187,7 @@ export function EmployeesScreen({ company }: { company: Company }) {
 
     Alert.alert(
       'Deactivate employee?',
-      `${emp.full_name} will immediately lose access to Store SOP. Past reports remain intact and you can reactivate anytime.`,
+      `${emp.full_name} will immediately lose access to DailyOps. Past reports remain intact and you can reactivate anytime.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {

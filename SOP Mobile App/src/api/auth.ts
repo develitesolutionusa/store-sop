@@ -95,7 +95,7 @@ export async function signInWithCredentials(params: {
     await supabase.auth.signOut();
     return {
       error:
-        'This account exists in Supabase Auth, but has no Store SOP profile. Admin and Employee accounts must be created inside the app.',
+        'This account exists in Supabase Auth, but has no DailyOps profile. Admin and Employee accounts must be created inside the app.',
       lockoutTrigger: false,
     };
   }

@@ -73,7 +73,7 @@ export function AppShell<T extends string>({
                 {pageTitle}
               </h1>
               <p className="text-[11px] sm:text-xs text-[var(--text-muted)] truncate">
-                {context.company ? context.company.name : 'Store SOP Platform'}
+                {context.company ? context.company.name : 'DailyOps Platform'}
                 <span aria-hidden="true"> · </span>
                 <span className="hidden sm:inline">{context.full_name} · </span>
                 <span>{dateLabel}</span>
