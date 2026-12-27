@@ -23,6 +23,7 @@ import {
   compareTasksByOrder,
   createChecklist,
   createTask,
+  deleteChecklist,
   deleteTask,
   duplicateChecklist,
   duplicateTask,
@@ -470,8 +471,71 @@ function ConfirmDeleteTaskModal({
           </button>
         </div>
         <p className="text-sm text-[var(--text-muted)] leading-relaxed">
-          Delete <strong>{task.title}</strong>? If this task has past completion history,
-          use <strong>Archive</strong> instead to preserve reports.
+          Permanently delete <strong>{task.title}</strong>? This action cannot be undone.
+        </p>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="danger" size="sm" loading={busy} onClick={onConfirm}>
+            Delete
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function ConfirmDeleteChecklistModal({
+  checklist,
+  taskCount,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  checklist: Checklist | null;
+  taskCount: number;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  if (!checklist) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="del-checklist-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="w-full max-w-md rounded-[16px] border border-[var(--border-line)] bg-[var(--bg-card)] p-5 shadow-xl space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <h3
+            id="del-checklist-title"
+            className="font-display text-lg font-semibold text-[var(--text-ink)]"
+          >
+            Delete checklist permanently?
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label="Close dialog"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+          Permanently delete <strong>{checklist.name}</strong>
+          {taskCount > 0
+            ? ` and its ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`
+            : ''}
+          ? This action cannot be undone.
         </p>
         <div className="flex items-center justify-end gap-2 pt-1">
           <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
@@ -499,6 +563,7 @@ function ChecklistEditorCard({
   checklistBusy,
   onMoveChecklist,
   onDuplicateChecklist,
+  onDeleteChecklist,
   onEditTask,
   onDeleteTask,
   onChanged,
@@ -514,6 +579,7 @@ function ChecklistEditorCard({
   checklistBusy: boolean;
   onMoveChecklist: (checklistId: string, direction: 'up' | 'down') => Promise<void>;
   onDuplicateChecklist: (checklist: Checklist, activeTasksInOrder: Task[]) => Promise<void>;
+  onDeleteChecklist: (checklist: Checklist, taskCount: number) => void;
   onEditTask: (task: Task) => void;
   onDeleteTask: (task: Task) => void;
   onChanged: () => Promise<void>;
@@ -778,6 +844,17 @@ function ChecklistEditorCard({
                 Show checklist
               </>
             )}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={checklistBusy}
+            aria-label={`Delete ${checklist.name}`}
+            title="Delete checklist permanently"
+            onClick={() => onDeleteChecklist(checklist, tasks.length)}
+            className="text-[#C0392B] hover:bg-[#C0392B]/10"
+          >
+            <Trash2 className="h-4 w-4" />
           </Button>
         </div>
       </div>
@@ -1075,6 +1152,11 @@ export function AdminTasksTab({
 
   const [pendingDeleteTask, setPendingDeleteTask] = useState<Task | null>(null);
   const [deletingTask, setDeletingTask] = useState(false);
+  const [pendingDeleteChecklist, setPendingDeleteChecklist] = useState<{
+    checklist: Checklist;
+    taskCount: number;
+  } | null>(null);
+  const [deletingChecklist, setDeletingChecklist] = useState(false);
   const [busyChecklistId, setBusyChecklistId] = useState<string | null>(null);
 
   const activeCount = useMemo(() => tasks.filter((t) => !t.archived_on).length, [tasks]);
@@ -1198,6 +1280,26 @@ export function AdminTasksTab({
       });
     } finally {
       setDeletingTask(false);
+    }
+  };
+
+  const handleConfirmDeleteChecklist = async () => {
+    if (!pendingDeleteChecklist) return;
+    setDeletingChecklist(true);
+    try {
+      await deleteChecklist(pendingDeleteChecklist.checklist.id);
+      const clName = pendingDeleteChecklist.checklist.name;
+      setPendingDeleteChecklist(null);
+      await onChanged();
+      pushToast({ tone: 'success', message: `Deleted checklist "${clName}".` });
+    } catch (err) {
+      setPendingDeleteChecklist(null);
+      pushToast({
+        tone: 'error',
+        message: err instanceof Error ? err.message : 'Could not delete checklist.',
+      });
+    } finally {
+      setDeletingChecklist(false);
     }
   };
 
@@ -1325,6 +1427,9 @@ export function AdminTasksTab({
               checklistBusy={busyChecklistId === cl.id}
               onMoveChecklist={handleMoveChecklist}
               onDuplicateChecklist={handleDuplicateChecklist}
+              onDeleteChecklist={(checklist, taskCount) =>
+                setPendingDeleteChecklist({ checklist, taskCount })
+              }
               onEditTask={setEditingTask}
               onDeleteTask={setPendingDeleteTask}
               onChanged={onChanged}
@@ -1349,6 +1454,16 @@ export function AdminTasksTab({
         onConfirm={handleConfirmDeleteTask}
         onClose={() => {
           if (!deletingTask) setPendingDeleteTask(null);
+        }}
+      />
+
+      <ConfirmDeleteChecklistModal
+        checklist={pendingDeleteChecklist?.checklist ?? null}
+        taskCount={pendingDeleteChecklist?.taskCount ?? 0}
+        busy={deletingChecklist}
+        onConfirm={handleConfirmDeleteChecklist}
+        onClose={() => {
+          if (!deletingChecklist) setPendingDeleteChecklist(null);
         }}
       />
     </div>

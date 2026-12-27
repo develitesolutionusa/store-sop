@@ -113,12 +113,12 @@ export async function deleteTask(taskId: string): Promise<void> {
   if (error) {
     if (error.code === '23503') {
       throw new Error(
-        'This task has completion history and cannot be permanently deleted. Use Archive instead to keep your reports accurate.'
+        'This task has completion history linked to it. Run the Supabase permanent-delete SQL once (or use Archive) to remove it.'
       );
     }
     if (error.code === '42501' || error.message?.toLowerCase().includes('row-level security')) {
       throw new Error(
-        'Permanent deletion is not permitted for your account. Use Archive instead.'
+        'Permanent delete is blocked by Supabase security policy. Run the delete-policy SQL in Supabase SQL Editor once.'
       );
     }
     throw new Error(formatSupabaseError(error, 'Could not delete task.'));
@@ -126,7 +126,35 @@ export async function deleteTask(taskId: string): Promise<void> {
 
   if (!data || data.length === 0) {
     throw new Error(
-      'Could not delete task. It may already be removed or blocked by permissions. Use Archive instead.'
+      'Could not delete task. Permanent delete may be blocked by Supabase security policy (check DELETE policy on tasks).'
+    );
+  }
+}
+
+export async function deleteChecklist(checklistId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('checklists')
+    .delete()
+    .eq('id', checklistId)
+    .select('id');
+
+  if (error) {
+    if (error.code === '23503') {
+      throw new Error(
+        'This checklist has tasks or completion history linked to it. Run the Supabase permanent-delete SQL once (or delete its tasks first).'
+      );
+    }
+    if (error.code === '42501' || error.message?.toLowerCase().includes('row-level security')) {
+      throw new Error(
+        'Permanent delete is blocked by Supabase security policy. Run the delete-policy SQL in Supabase SQL Editor once.'
+      );
+    }
+    throw new Error(formatSupabaseError(error, 'Could not delete checklist.'));
+  }
+
+  if (!data || data.length === 0) {
+    throw new Error(
+      'Could not delete checklist. Permanent delete may be blocked by Supabase security policy (check DELETE policy on checklists).'
     );
   }
 }
